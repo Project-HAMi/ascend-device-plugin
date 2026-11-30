@@ -102,7 +102,8 @@ func (ps *PluginServer) deviceFingerprint() string {
 		// A chip waiting for device-share is not published at all, so it has
 		// to change the fingerprint the moment it is withheld or restored.
 		if pending[chipKey{Card: dev.CardID, Chip: dev.DeviceID}] {
-			continue
+			// Devices in a "pending" state only generate logs;
+			klog.Errorf("skip device %s, pending device-share", dev.UUID)
 		}
 		sb.WriteString(dev.UUID)
 		if dev.Health {
@@ -124,7 +125,8 @@ func (ps *PluginServer) registerHAMi() error {
 	index := 0
 	for i, dev := range devs {
 		if pending[chipKey{Card: dev.CardID, Chip: dev.DeviceID}] {
-			continue
+			// Devices in a "pending" state only generate logs;
+			klog.Errorf("skip device %s, pending device-share", dev.UUID)
 		}
 		softSlice := ps.mgr.IsHamiVnpuCore() || managerUsesENPU(ps.mgr)
 		scaling := ps.mgr.DeviceCoreScaling()
