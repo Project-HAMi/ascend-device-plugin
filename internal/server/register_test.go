@@ -83,17 +83,20 @@ func TestRegisterHAMiCachesTopologyLabelsAndRemovesStaleValues(t *testing.T) {
 		superPodID  int32
 		rackID      int32
 		queryFailed bool
+		wantQueries int
 		wantLabels  map[string]string
 	}{
 		{
-			name:       "successful topology queries",
-			superPodID: 7,
-			rackID:     2,
-			wantLabels: map[string]string{SuperPodIDLabel: "7", RackIDLabel: "2"},
+			name:        "successful topology queries",
+			superPodID:  7,
+			rackID:      2,
+			wantQueries: 1,
+			wantLabels:  map[string]string{SuperPodIDLabel: "7", RackIDLabel: "2"},
 		},
 		{
 			name:        "failed topology queries remove stale labels",
 			queryFailed: true,
+			wantQueries: 3,
 			wantLabels:  map[string]string{},
 		},
 	}
@@ -133,7 +136,7 @@ func TestRegisterHAMiCachesTopologyLabelsAndRemovesStaleValues(t *testing.T) {
 				handshakeAnno: "hami.io/node-handshake-test",
 				mgr:           mgr,
 			}
-			mgr.CommonWordFunc = func() string { return api.Ascend910A3 }
+			mgr.CommonWordFunc = func() string { return api.Ascend910A5 }
 			ps.loadTopologyLabels()
 			for range 2 {
 				if err := ps.registerHAMi(); err != nil {
@@ -141,8 +144,9 @@ func TestRegisterHAMiCachesTopologyLabelsAndRemovesStaleValues(t *testing.T) {
 				}
 			}
 
-			if superPodQueries != 1 || rackQueries != 1 {
-				t.Fatalf("topology query counts = (%d, %d), want (1, 1)", superPodQueries, rackQueries)
+			if superPodQueries != tc.wantQueries || rackQueries != tc.wantQueries {
+				t.Fatalf("topology query counts = (%d, %d), want (%d, %d)",
+					superPodQueries, rackQueries, tc.wantQueries, tc.wantQueries)
 			}
 			fakeClient := client.KubeClient.(*fake.Clientset)
 			patchCalls := 0
@@ -167,6 +171,62 @@ func TestRegisterHAMiCachesTopologyLabelsAndRemovesStaleValues(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRegisterHAMiRetriesFailedTopologyQueries(t *testing.T) {
+	node := &v1.Node{ObjectMeta: metav1.ObjectMeta{
+		Name: "topology-retry-node",
+		Labels: map[string]string{
+			SuperPodIDLabel: "stale-superpod",
+			RackIDLabel:     "stale-rack",
+		},
+		Annotations: map[string]string{},
+	}}
+	t.Cleanup(setupFakeClient(nil, []*v1.Node{node}))
+
+	superPodQueries, rackQueries := 0, 0
+	mgr := &FakeManager{
+		CommonWordFunc: func() string { return api.Ascend910A5 },
+		GetSuperPodIDFunc: func() (int32, error) {
+			superPodQueries++
+			if superPodQueries == 1 {
+				return 0, fmt.Errorf("temporary superpod query failure")
+			}
+			return 7, nil
+		},
+		GetRackIDFunc: func() (int32, error) {
+			rackQueries++
+			if rackQueries == 1 {
+				return 0, fmt.Errorf("temporary rack query failure")
+			}
+			return 2, nil
+		},
+	}
+	ps := &PluginServer{
+		nodeName:      node.Name,
+		registerAnno:  "hami.io/node-register-test",
+		handshakeAnno: "hami.io/node-handshake-test",
+		mgr:           mgr,
+	}
+
+	ps.loadTopologyLabels()
+	if err := ps.registerHAMi(); err != nil {
+		t.Fatalf("registerHAMi: %v", err)
+	}
+	if superPodQueries != 2 || rackQueries != 2 {
+		t.Fatalf("topology query counts = (%d, %d), want (2, 2)", superPodQueries, rackQueries)
+	}
+
+	updated, err := client.KubeClient.CoreV1().Nodes().Get(context.Background(), node.Name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("get updated node: %v", err)
+	}
+	if got := updated.Labels[SuperPodIDLabel]; got != "7" {
+		t.Errorf("super pod label = %q, want %q", got, "7")
+	}
+	if got := updated.Labels[RackIDLabel]; got != "2" {
+		t.Errorf("rack label = %q, want %q", got, "2")
 	}
 }
 

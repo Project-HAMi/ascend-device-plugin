@@ -119,39 +119,11 @@ func (ps *PluginServer) deviceFingerprint() string {
 }
 
 func (ps *PluginServer) loadTopologyLabels() {
-	if !ps.supportsTopologyLabels() {
-		ps.topologyLabels = map[string]any{
-			SuperPodIDLabel: nil,
-			RackIDLabel:     nil,
-		}
-		return
+	ps.topologyLabels = map[string]any{
+		SuperPodIDLabel: nil,
+		RackIDLabel:     nil,
 	}
-
-	ps.topologyLabels = make(map[string]any, 2)
-	// Write the super pod ID label so that the HAMi scheduler can perform
-	// topology-aware scheduling across multiple super pods.
-	superPodID, err := ps.mgr.GetSuperPodID()
-	if err != nil {
-		klog.Warningf("failed to get super pod ID for node %s: %v", ps.nodeName, err)
-		ps.topologyLabels[SuperPodIDLabel] = nil
-	} else {
-		ps.topologyLabels[SuperPodIDLabel] = fmt.Sprintf("%d", superPodID)
-		klog.V(4).Infof("Node %s super pod ID: %d, patching label %s", ps.nodeName, superPodID, SuperPodIDLabel)
-	}
-
-	// Write the rack ID label so that the HAMi scheduler can perform
-	// rack-level topology-aware scheduling inside a super pod. The rack ID
-	// only exists on A5 1D/2D networks (SuperPod → Rack → Server three-layer
-	// topology); on other topologies (e.g. A3 single-layer superpod)
-	// GetRackID returns an error and the label is simply not written.
-	rackID, err := ps.mgr.GetRackID()
-	if err != nil {
-		klog.V(4).Infof("node %s has no rack ID (non A5 1D/2D topology or query failed): %v", ps.nodeName, err)
-		ps.topologyLabels[RackIDLabel] = nil
-	} else {
-		ps.topologyLabels[RackIDLabel] = fmt.Sprintf("%d", rackID)
-		klog.V(4).Infof("Node %s rack ID: %d, patching label %s", ps.nodeName, rackID, RackIDLabel)
-	}
+	ps.retryTopologyLabels()
 }
 
 func (ps *PluginServer) supportsTopologyLabels() bool {
@@ -163,7 +135,41 @@ func (ps *PluginServer) supportsTopologyLabels() bool {
 	}
 }
 
+func (ps *PluginServer) supportsRackTopologyLabels() bool {
+	return ps.mgr.CommonWord() == api.Ascend910A5 || managerIsFullCardOnly(ps.mgr)
+}
+
+func (ps *PluginServer) retryTopologyLabels() {
+	if !ps.supportsTopologyLabels() {
+		return
+	}
+	if ps.topologyLabels[SuperPodIDLabel] == nil {
+		superPodID, err := ps.mgr.GetSuperPodID()
+		if err != nil {
+			klog.Warningf("failed to get super pod ID for node %s: %v", ps.nodeName, err)
+		} else {
+			ps.topologyLabels[SuperPodIDLabel] = fmt.Sprintf("%d", superPodID)
+			klog.V(4).Infof("Node %s super pod ID: %d, patching label %s", ps.nodeName, superPodID, SuperPodIDLabel)
+		}
+	}
+	if !ps.supportsRackTopologyLabels() {
+		return
+	}
+	if ps.topologyLabels[RackIDLabel] == nil {
+		rackID, err := ps.mgr.GetRackID()
+		if err != nil {
+			klog.V(4).Infof("node %s has no rack ID (unsupported topology or query failed): %v", ps.nodeName, err)
+		} else {
+			ps.topologyLabels[RackIDLabel] = fmt.Sprintf("%d", rackID)
+			klog.V(4).Infof("Node %s rack ID: %d, patching label %s", ps.nodeName, rackID, RackIDLabel)
+		}
+	}
+}
+
 func (ps *PluginServer) registerHAMi() error {
+	if ps.topologyLabels != nil {
+		ps.retryTopologyLabels()
+	}
 	devs := ps.mgr.GetDevices()
 	apiDevices := make([]*device.DeviceInfo, 0, len(devs))
 	pending := ps.pendingShareChips()
