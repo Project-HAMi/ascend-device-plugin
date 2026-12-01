@@ -133,6 +133,35 @@ func TestFormatDDIEIsStableAndCanonical(t *testing.T) {
 	}
 }
 
+func TestIsAscend950DTRequiresExactChipIdentity(t *testing.T) {
+	tests := []struct {
+		name string
+		info common.ChipInfo
+		want bool
+	}{
+		{
+			name: "950DT",
+			info: common.ChipInfo{Type: "Ascend", Name: ascend950DTName},
+			want: true,
+		},
+		{
+			name: "other A5 chip",
+			info: common.ChipInfo{Type: "Ascend", Name: "910_9574"},
+		},
+		{
+			name: "unexpected chip type",
+			info: common.ChipInfo{Name: ascend950DTName},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isAscend950DT(tt.info); got != tt.want {
+				t.Fatalf("isAscend950DT(%+v) = %t, want %t", tt.info, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestAscend950DTDiscoveryRejectsUnsafeIdentityAndMappings(t *testing.T) {
 	tests := []struct {
 		name   string

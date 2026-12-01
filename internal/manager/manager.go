@@ -113,13 +113,20 @@ func NewAscendManager() (*AscendManager, error) {
 		}
 		return &AscendManager{v2Mgr: v2Mgr, devs: []*Device{}}, nil
 	}
-	if isAscend910A5DevType(mgr.GetDevType()) {
-		klog.Infof("detected Ascend910A5 chip (devType %q), using DCMI v2 adapter", mgr.GetDevType())
-		v2Mgr, err := newAscend950DTManager()
+	devType := mgr.GetDevType()
+	if isAscend910A5DevType(devType) {
+		chipInfo, err := mgr.GetValidChipInfo()
 		if err != nil {
-			return nil, fmt.Errorf("Ascend950DT DCMI v2 adapter init failed: %w", err)
+			return nil, fmt.Errorf("failed to identify Ascend910A5 chip (devType %q): %w", devType, err)
 		}
-		return &AscendManager{v2Mgr: v2Mgr, devs: []*Device{}}, nil
+		if isAscend950DT(chipInfo) {
+			klog.Infof("detected Ascend950DT chip (devType %q), using DCMI v2 adapter", devType)
+			v2Mgr, err := newAscend950DTManager()
+			if err != nil {
+				return nil, fmt.Errorf("Ascend950DT DCMI v2 adapter init failed: %w", err)
+			}
+			return &AscendManager{v2Mgr: v2Mgr, devs: []*Device{}}, nil
+		}
 	}
 	return &AscendManager{
 		mgr:  mgr,
