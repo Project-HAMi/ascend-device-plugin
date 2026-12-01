@@ -412,6 +412,19 @@ func TestAscend950DTSuperPodAndRackIDFromV2Adapter(t *testing.T) {
 			t.Fatalf("GetSuperPodID() = (%d, %v), want (3, nil)", id, err)
 		}
 	})
+	t.Run("filtered device is skipped", func(t *testing.T) {
+		api := newAPI()
+		api.spods[0] = common.CgoSuperPodInfo{SuperPodId: 99}
+		api.spods[1] = common.CgoSuperPodInfo{SuperPodId: 3}
+		am := newFake950DTManager(t, api)
+		am.nodeConfig = &internal.NodeConfig{
+			FilterDevices: internal.FilterDevices{Index: []int32{0}},
+		}
+
+		if id, err := am.GetSuperPodID(); err != nil || id != 3 {
+			t.Fatalf("GetSuperPodID() = (%d, %v), want (3, nil) after filtering device 0", id, err)
+		}
+	})
 	t.Run("sentinel super pod id is rejected", func(t *testing.T) {
 		api := newAPI()
 		for _, id := range api.ids {
