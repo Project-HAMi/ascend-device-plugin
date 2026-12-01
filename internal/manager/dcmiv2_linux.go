@@ -35,6 +35,10 @@ static int (*dcmiv2_get_device_info_func)(int, enum dcmi_main_cmd, unsigned int,
     if (target == NULL) { dlclose(dcmi_v2_handle); dcmi_v2_handle = NULL; return -99998; } \
 } while (0)
 
+#define LOAD_DCMI_V2_OPTIONAL(symbol, target) do { \
+    target = dlsym(dcmi_v2_handle, #symbol); \
+} while (0)
+
 static int dcmi_v2_load(const char *path) {
     if (dcmi_v2_handle != NULL) return 0;
     dcmi_v2_handle = dlopen(path, RTLD_LAZY | RTLD_GLOBAL);
@@ -50,8 +54,8 @@ static int dcmi_v2_load(const char *path) {
     LOAD_DCMI_V2(dcmiv2_get_slot_id_and_chip_id_by_dev_id, dcmiv2_get_slot_id_and_chip_id_by_dev_id_func);
     LOAD_DCMI_V2(dcmiv2_get_dev_id_by_slot_id_and_chip_id, dcmiv2_get_dev_id_by_slot_id_and_chip_id_func);
     LOAD_DCMI_V2(dcmiv2_get_device_hbm_info, dcmiv2_get_device_hbm_info_func);
-    LOAD_DCMI_V2(dcmiv2_get_device_type, dcmiv2_get_device_type_func);
-    LOAD_DCMI_V2(dcmiv2_get_device_info, dcmiv2_get_device_info_func);
+    LOAD_DCMI_V2_OPTIONAL(dcmiv2_get_device_type, dcmiv2_get_device_type_func);
+    LOAD_DCMI_V2_OPTIONAL(dcmiv2_get_device_info, dcmiv2_get_device_info_func);
 	return 0;
 }
 
@@ -67,6 +71,8 @@ static int dcmi_v2_get_slot_chip_call(int id, unsigned int *slot, unsigned int *
 static int dcmi_v2_get_dev_id_by_slot_chip_call(unsigned int slot, unsigned int chip, int *id) { return dcmiv2_get_dev_id_by_slot_id_and_chip_id_func(slot, chip, id); }
 static int dcmi_v2_get_hbm_info_call(int id, struct dcmi_hbm_info *info) { return dcmiv2_get_device_hbm_info_func(id, info); }
 static int dcmi_v2_get_device_type_call(int id, enum dcmi_unit_type *type) { return dcmiv2_get_device_type_func(id, type); }
+static int dcmi_v2_has_get_device_type(void) { return dcmiv2_get_device_type_func != NULL; }
+static int dcmi_v2_has_get_device_info(void) { return dcmiv2_get_device_info_func != NULL; }
 // dcmi_v2_get_spod_info_call mirrors DcV2Manager.DcGetSuperPodInfo: main cmd
 // 12 (MainCmdChipInf), sub cmd 1 (CinfSubCmdGetSPodInfo), buffer struct
 // dcmi_spod_info. Only called after the device type check (NPU == 0).
@@ -227,6 +233,12 @@ func (c *dcmiV2Client) deviceIDBySlotChipID(slot, chip int32) (int32, error) {
 // generic DCMI v2 device-info entry point, mirroring
 // mind-cluster DcV2Manager.DcGetSuperPodInfo.
 func (c *dcmiV2Client) superPodInfo(id int32) (common.CgoSuperPodInfo, error) {
+	if C.dcmi_v2_has_get_device_type() == 0 {
+		return common.CgoSuperPodInfo{}, fmt.Errorf("dcmiv2_get_device_type is unavailable in the loaded libdcmi.so")
+	}
+	if C.dcmi_v2_has_get_device_info() == 0 {
+		return common.CgoSuperPodInfo{}, fmt.Errorf("dcmiv2_get_device_info is unavailable in the loaded libdcmi.so")
+	}
 	var unitType C.enum_dcmi_unit_type
 	if code := int32(C.dcmi_v2_get_device_type_call(C.int(id), &unitType)); code != 0 {
 		return common.CgoSuperPodInfo{}, fmt.Errorf("dcmiv2_get_device_type(%d) returned %d", id, code)
