@@ -24,8 +24,10 @@ import (
 	"testing"
 	"time"
 
+	"ascend-common/api"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/Project-HAMi/HAMi/pkg/device"
 	"github.com/Project-HAMi/HAMi/pkg/util/client"
@@ -131,6 +133,7 @@ func TestRegisterHAMiCachesTopologyLabelsAndRemovesStaleValues(t *testing.T) {
 				handshakeAnno: "hami.io/node-handshake-test",
 				mgr:           mgr,
 			}
+			mgr.CommonWordFunc = func() string { return api.Ascend910A3 }
 			ps.loadTopologyLabels()
 			for range 2 {
 				if err := ps.registerHAMi(); err != nil {
@@ -140,6 +143,16 @@ func TestRegisterHAMiCachesTopologyLabelsAndRemovesStaleValues(t *testing.T) {
 
 			if superPodQueries != 1 || rackQueries != 1 {
 				t.Fatalf("topology query counts = (%d, %d), want (1, 1)", superPodQueries, rackQueries)
+			}
+			fakeClient := client.KubeClient.(*fake.Clientset)
+			patchCalls := 0
+			for _, action := range fakeClient.Actions() {
+				if action.GetVerb() == "patch" && action.GetResource().Resource == "nodes" {
+					patchCalls++
+				}
+			}
+			if patchCalls != 2 {
+				t.Fatalf("node patch calls = %d, want 2 (one per registration)", patchCalls)
 			}
 			updated, err := client.KubeClient.CoreV1().Nodes().Get(context.Background(), node.Name, metav1.GetOptions{})
 			if err != nil {
@@ -154,6 +167,55 @@ func TestRegisterHAMiCachesTopologyLabelsAndRemovesStaleValues(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLoadTopologyLabelsSkipsUnsupportedDeviceTypes(t *testing.T) {
+	node := &v1.Node{ObjectMeta: metav1.ObjectMeta{
+		Name: "unsupported-topology-node",
+		Labels: map[string]string{
+			SuperPodIDLabel: "stale-superpod",
+			RackIDLabel:     "stale-rack",
+		},
+		Annotations: map[string]string{},
+	}}
+	t.Cleanup(setupFakeClient(nil, []*v1.Node{node}))
+
+	superPodQueries, rackQueries := 0, 0
+	mgr := &FakeManager{
+		CommonWordFunc: func() string { return "Ascend910B4" },
+		GetSuperPodIDFunc: func() (int32, error) {
+			superPodQueries++
+			return 0, nil
+		},
+		GetRackIDFunc: func() (int32, error) {
+			rackQueries++
+			return 0, nil
+		},
+	}
+	ps := &PluginServer{
+		nodeName:      node.Name,
+		registerAnno:  "hami.io/node-register-test",
+		handshakeAnno: "hami.io/node-handshake-test",
+		mgr:           mgr,
+	}
+
+	ps.loadTopologyLabels()
+	if superPodQueries != 0 || rackQueries != 0 {
+		t.Fatalf("topology query counts = (%d, %d), want (0, 0)", superPodQueries, rackQueries)
+	}
+	if err := ps.registerHAMi(); err != nil {
+		t.Fatalf("registerHAMi: %v", err)
+	}
+	updated, err := client.KubeClient.CoreV1().Nodes().Get(context.Background(), node.Name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("get updated node: %v", err)
+	}
+	if _, exists := updated.Labels[SuperPodIDLabel]; exists {
+		t.Fatalf("unsupported device type retained super pod label %q", updated.Labels[SuperPodIDLabel])
+	}
+	if _, exists := updated.Labels[RackIDLabel]; exists {
+		t.Fatalf("unsupported device type retained rack label %q", updated.Labels[RackIDLabel])
 	}
 }
 

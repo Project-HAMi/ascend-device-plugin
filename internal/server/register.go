@@ -25,10 +25,10 @@ import (
 	"strings"
 	"time"
 
+	"ascend-common/api"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
-	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/klog/v2"
@@ -119,6 +119,14 @@ func (ps *PluginServer) deviceFingerprint() string {
 }
 
 func (ps *PluginServer) loadTopologyLabels() {
+	if !ps.supportsTopologyLabels() {
+		ps.topologyLabels = map[string]any{
+			SuperPodIDLabel: nil,
+			RackIDLabel:     nil,
+		}
+		return
+	}
+
 	ps.topologyLabels = make(map[string]any, 2)
 	// Write the super pod ID label so that the HAMi scheduler can perform
 	// topology-aware scheduling across multiple super pods.
@@ -143,6 +151,15 @@ func (ps *PluginServer) loadTopologyLabels() {
 	} else {
 		ps.topologyLabels[RackIDLabel] = fmt.Sprintf("%d", rackID)
 		klog.V(4).Infof("Node %s rack ID: %d, patching label %s", ps.nodeName, rackID, RackIDLabel)
+	}
+}
+
+func (ps *PluginServer) supportsTopologyLabels() bool {
+	switch ps.mgr.CommonWord() {
+	case api.Ascend910A3, api.Ascend910A5:
+		return true
+	default:
+		return managerIsFullCardOnly(ps.mgr)
 	}
 }
 
@@ -216,41 +233,22 @@ func (ps *PluginServer) registerHAMi() error {
 	if err != nil {
 		return fmt.Errorf("get node %s error: %w", ps.nodeName, err)
 	}
-	err = util.PatchNodeAnnotations(node, annos)
-	if err != nil {
-		return fmt.Errorf("patch node %s annotations error: %w", ps.nodeName, err)
-	}
-	klog.V(5).Infof("patch node %s annotations: %v", ps.nodeName, annos)
-
+	metadata := map[string]any{"annotations": annos}
 	if len(ps.topologyLabels) > 0 {
-		err = patchNodeLabels(node, ps.topologyLabels)
-		if err != nil {
-			return fmt.Errorf("patch node %s labels error: %w", ps.nodeName, err)
-		}
-		klog.V(5).Infof("patch node %s labels: %v", ps.nodeName, ps.topologyLabels)
+		metadata["labels"] = ps.topologyLabels
 	}
-	return nil
-}
-
-// patchNodeLabels patches the given labels onto the node using a strategic
-// merge patch so that only the specified labels are updated.
-func patchNodeLabels(node *v1.Node, labels map[string]any) error {
-	if node == nil || len(labels) == 0 {
-		return nil
-	}
-	patch := map[string]any{
-		"metadata": map[string]any{
-			"labels": labels,
-		},
-	}
-	data, err := json.Marshal(patch)
+	patch, err := json.Marshal(map[string]any{"metadata": metadata})
 	if err != nil {
-		return fmt.Errorf("marshal node labels patch error: %w", err)
+		return fmt.Errorf("marshal node metadata patch error: %w", err)
 	}
 	_, err = client.KubeClient.CoreV1().Nodes().Patch(context.Background(),
-		node.Name, types.StrategicMergePatchType, data, metav1.PatchOptions{})
+		node.Name, types.StrategicMergePatchType, patch, metav1.PatchOptions{})
 	if err != nil {
-		return fmt.Errorf("patch node labels error: %w", err)
+		return fmt.Errorf("patch node %s metadata error: %w", ps.nodeName, err)
+	}
+	klog.V(5).Infof("patch node %s annotations: %v", ps.nodeName, annos)
+	if len(ps.topologyLabels) > 0 {
+		klog.V(5).Infof("patch node %s labels: %v", ps.nodeName, ps.topologyLabels)
 	}
 	return nil
 }
