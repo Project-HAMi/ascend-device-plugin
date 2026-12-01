@@ -23,6 +23,7 @@ import (
 	"strings"
 	"testing"
 
+	"ascend-common/api"
 	"ascend-common/devmanager"
 	"ascend-common/devmanager/common"
 	"ascend-common/devmanager/dcmi"
@@ -259,6 +260,43 @@ type chipInfoDeviceManager struct {
 
 func (d *chipInfoDeviceManager) GetValidChipInfo() (common.ChipInfo, error) {
 	return common.ChipInfo{Type: "Ascend", Name: d.chipName}, nil
+}
+
+type classicSuperPodDeviceManager struct {
+	*devmanager.DeviceManagerMock
+	ids   []int32
+	info  common.CgoSuperPodInfo
+	calls []int32
+}
+
+func (d *classicSuperPodDeviceManager) GetDeviceList() (int32, []int32, error) {
+	return int32(len(d.ids)), append([]int32(nil), d.ids...), nil
+}
+
+func (d *classicSuperPodDeviceManager) GetCardIDDeviceID(logicID int32) (int32, int32, error) {
+	return logicID, 0, nil
+}
+
+func (d *classicSuperPodDeviceManager) GetSuperPodInfo(logicID int32) (common.CgoSuperPodInfo, error) {
+	d.calls = append(d.calls, logicID)
+	return d.info, nil
+}
+
+func TestClassicA3GetSuperPodID(t *testing.T) {
+	driver := &classicSuperPodDeviceManager{
+		DeviceManagerMock: &devmanager.DeviceManagerMock{DevType: api.Ascend910A3},
+		ids:               []int32{0},
+		info:              common.CgoSuperPodInfo{SuperPodId: 7},
+	}
+	am := &AscendManager{mgr: driver}
+
+	got, err := am.GetSuperPodID()
+	if err != nil || got != 7 {
+		t.Fatalf("GetSuperPodID() = (%d, %v), want (7, nil)", got, err)
+	}
+	if len(driver.calls) != 1 || driver.calls[0] != 0 {
+		t.Fatalf("GetSuperPodInfo() calls = %v, want [0]", driver.calls)
+	}
 }
 
 func writeConfig(t *testing.T, content string) string {

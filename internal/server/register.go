@@ -25,14 +25,19 @@ import (
 	"strings"
 	"time"
 
+	"ascend-common/api"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/klog/v2"
 	"k8s.io/kubelet/pkg/apis/deviceplugin/v1beta1"
 
 	"github.com/Project-HAMi/HAMi/pkg/device"
 	"github.com/Project-HAMi/HAMi/pkg/util"
+	"github.com/Project-HAMi/HAMi/pkg/util/client"
 	"github.com/Project-HAMi/ascend-device-plugin/internal"
 )
 
@@ -114,7 +119,58 @@ func (ps *PluginServer) deviceFingerprint() string {
 	return sb.String()
 }
 
+func (ps *PluginServer) loadTopologyLabels() {
+	ps.topologyLabels = map[string]any{
+		SuperPodIDLabel: nil,
+		RackIDLabel:     nil,
+	}
+	ps.retryTopologyLabels()
+}
+
+func (ps *PluginServer) supportsTopologyLabels() bool {
+	switch ps.mgr.CommonWord() {
+	case api.Ascend910A3, api.Ascend910A5:
+		return true
+	default:
+		return managerIsFullCardOnly(ps.mgr)
+	}
+}
+
+func (ps *PluginServer) supportsRackTopologyLabels() bool {
+	return ps.mgr.CommonWord() == api.Ascend910A5 || managerIsFullCardOnly(ps.mgr)
+}
+
+func (ps *PluginServer) retryTopologyLabels() {
+	if !ps.supportsTopologyLabels() {
+		return
+	}
+	if ps.topologyLabels[SuperPodIDLabel] == nil {
+		superPodID, err := ps.mgr.GetSuperPodID()
+		if err != nil {
+			klog.Warningf("failed to get super pod ID for node %s: %v", ps.nodeName, err)
+		} else {
+			ps.topologyLabels[SuperPodIDLabel] = fmt.Sprintf("%d", superPodID)
+			klog.V(4).Infof("Node %s super pod ID: %d, patching label %s", ps.nodeName, superPodID, SuperPodIDLabel)
+		}
+	}
+	if !ps.supportsRackTopologyLabels() {
+		return
+	}
+	if ps.topologyLabels[RackIDLabel] == nil {
+		rackID, err := ps.mgr.GetRackID()
+		if err != nil {
+			klog.V(4).Infof("node %s has no rack ID (unsupported topology or query failed): %v", ps.nodeName, err)
+		} else {
+			ps.topologyLabels[RackIDLabel] = fmt.Sprintf("%d", rackID)
+			klog.V(4).Infof("Node %s rack ID: %d, patching label %s", ps.nodeName, rackID, RackIDLabel)
+		}
+	}
+}
+
 func (ps *PluginServer) registerHAMi() error {
+	if ps.topologyLabels != nil {
+		ps.retryTopologyLabels()
+	}
 	devs := ps.mgr.GetDevices()
 	apiDevices := make([]*device.DeviceInfo, 0, len(devs))
 	pending := ps.pendingShareChips()
@@ -184,11 +240,23 @@ func (ps *PluginServer) registerHAMi() error {
 	if err != nil {
 		return fmt.Errorf("get node %s error: %w", ps.nodeName, err)
 	}
-	err = util.PatchNodeAnnotations(node, annos)
+	metadata := map[string]any{"annotations": annos}
+	if len(ps.topologyLabels) > 0 {
+		metadata["labels"] = ps.topologyLabels
+	}
+	patch, err := json.Marshal(map[string]any{"metadata": metadata})
 	if err != nil {
-		return fmt.Errorf("patch node %s annotations error: %w", ps.nodeName, err)
+		return fmt.Errorf("marshal node metadata patch error: %w", err)
+	}
+	_, err = client.KubeClient.CoreV1().Nodes().Patch(context.Background(),
+		node.Name, types.StrategicMergePatchType, patch, metav1.PatchOptions{})
+	if err != nil {
+		return fmt.Errorf("patch node %s metadata error: %w", ps.nodeName, err)
 	}
 	klog.V(5).Infof("patch node %s annotations: %v", ps.nodeName, annos)
+	if len(ps.topologyLabels) > 0 {
+		klog.V(5).Infof("patch node %s labels: %v", ps.nodeName, ps.topologyLabels)
+	}
 	return nil
 }
 
