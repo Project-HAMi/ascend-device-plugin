@@ -56,7 +56,7 @@ static int dcmi_v2_load(const char *path) {
     LOAD_DCMI_V2(dcmiv2_get_device_hbm_info, dcmiv2_get_device_hbm_info_func);
     LOAD_DCMI_V2_OPTIONAL(dcmiv2_get_device_type, dcmiv2_get_device_type_func);
     LOAD_DCMI_V2_OPTIONAL(dcmiv2_get_device_info, dcmiv2_get_device_info_func);
-	return 0;
+    return 0;
 }
 
 static int dcmi_v2_init_call(void) { return dcmiv2_init_func(); }
