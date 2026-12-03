@@ -1,6 +1,6 @@
 # ascend-device-plugin
 
-![Version: 0.2.2](https://img.shields.io/badge/Version-0.2.2-informational?style=flat-square)  ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)  ![AppVersion: v1.5.0](https://img.shields.io/badge/AppVersion-v1.5.0-informational?style=flat-square)
+![Version: 0.2.3](https://img.shields.io/badge/Version-0.2.3-informational?style=flat-square)  ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)  ![AppVersion: v1.5.0](https://img.shields.io/badge/AppVersion-v1.5.0-informational?style=flat-square)
 
 HAMi Ascend device plugin
 
@@ -27,6 +27,18 @@ helm install ascend-device-plugin ./charts/ascend-device-plugin \
 ```
 
 If the HAMi chart already manages the Ascend device plugin DaemonSet, related ConfigMaps, RBAC, or RuntimeClass, do not deploy this standalone chart at the same time.
+
+## Ascend 950DT
+
+When the plugin Pod uses the Ascend container runtime, set the device IDs
+visible to the plugin with `daemonSet.ascendVisibleDevices`. Use `0-7` on an eight-card
+Ascend 950DT node.
+
+```bash
+helm install ascend-device-plugin ./charts/ascend-device-plugin \
+  --namespace kube-system \
+  --set-string daemonSet.ascendVisibleDevices=0-7
+```
 
 ## Existing Device Configuration
 
@@ -228,6 +240,7 @@ nodeConfig: |-
 | daemonSet.args[2] | string | `"--node_config_file"` |  |
 | daemonSet.args[3] | string | `"/node-config.yaml"` |  |
 | daemonSet.args[4] | string | `"--v=4"` |  |
+| daemonSet.ascendVisibleDevices | string | `""` | Device IDs exposed to the plugin container by the Ascend runtime. |
 | daemonSet.name | string | `"hami-ascend-device-plugin"` | Device plugin DaemonSet name. |
 | deviceSplitCount | int | `10` | Positive integer virtual-device slots per physical NPU in hami-core and ENPU modes. A positive node vDeviceCount takes precedence; ENPU is capped at 100. Template mode keeps its template calculation. Used when config.create=true. |
 | enpu.configRoot | string | `"/var/lib/hami-enpu"` | Host directory for per-container ENPU configs. |

@@ -24,6 +24,9 @@ daemonSet: # @schema required:true;additionalProperties:false
     - /node-config.yaml
     - --v=4
 
+  # daemonSet.ascendVisibleDevices -- Device IDs exposed to the plugin container by the Ascend runtime.
+  ascendVisibleDevices: "" # @schema type:string
+
 rbac: # @schema required:true;additionalProperties:false
   # rbac.name -- Name shared by the chart-managed RBAC resources.
   name: hami-ascend # @schema required:true

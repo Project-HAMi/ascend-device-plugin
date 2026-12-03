@@ -78,6 +78,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            {{- with .Values.daemonSet.ascendVisibleDevices }}
+            - name: ASCEND_VISIBLE_DEVICES
+              value: {{ . | quote }}
+            {{- end }}
             - name: ENPU_RUNTIME_PATH
               value: {{ .Values.enpu.runtimePath | quote }}
             - name: ENPU_MONITOR_PATH

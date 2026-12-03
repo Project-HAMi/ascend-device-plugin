@@ -28,6 +28,18 @@ helm install ascend-device-plugin ./charts/ascend-device-plugin \
 
 If the HAMi chart already manages the Ascend device plugin DaemonSet, related ConfigMaps, RBAC, or RuntimeClass, do not deploy this standalone chart at the same time.
 
+## Ascend 950DT
+
+When the plugin Pod uses the Ascend container runtime, set the device IDs
+visible to the plugin with `daemonSet.ascendVisibleDevices`. Use `0-7` on an eight-card
+Ascend 950DT node.
+
+```bash
+helm install ascend-device-plugin ./charts/ascend-device-plugin \
+  --namespace kube-system \
+  --set-string daemonSet.ascendVisibleDevices=0-7
+```
+
 ## Existing Device Configuration
 
 If another chart, such as the HAMi chart, already owns the shared `hami-scheduler-device` ConfigMap, reuse it instead of creating another one:

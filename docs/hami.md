@@ -73,6 +73,13 @@ kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-pl
 kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-plugin/main/ascend-device-plugin.yaml
 ```
 
+For an eight-card Ascend 950DT node using the Ascend container runtime,
+set the device range on the plugin DaemonSet.
+
+```bash
+kubectl -n kube-system set env daemonset/hami-ascend-device-plugin --containers=device-plugin ASCEND_VISIBLE_DEVICES=0-7
+```
+
 ## Usage
 
 **Note:** Each Ascend chip model has its own `resourceName`, `resourceMemoryName`, and `resourceCoreName`; see the `hami-scheduler-device` ConfigMap for the full mapping.

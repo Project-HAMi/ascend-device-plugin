@@ -73,6 +73,12 @@ kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-pl
 kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-plugin/main/ascend-device-plugin.yaml
 ```
 
+对于使用昇腾容器运行时的 8 卡 Ascend 950DT 节点，请在插件 DaemonSet 中设置设备范围。
+
+```bash
+kubectl -n kube-system set env daemonset/hami-ascend-device-plugin --containers=device-plugin ASCEND_VISIBLE_DEVICES=0-7
+```
+
 ## 使用
 
 **注意：** 每种 Ascend 芯片型号都有各自对应的 `resourceName`、`resourceMemoryName`、`resourceCoreName`，完整对应关系请参考 `hami-scheduler-device` ConfigMap。
