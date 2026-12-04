@@ -9,12 +9,12 @@
 部署 [ascend-docker-runtime](https://gitcode.com/Ascend/mind-cluster/tree/master/component/ascend-docker-runtime)
 
 - Ascend 驱动版本：≥ 25.5
-- **`npu-smi` 必须在宿主机上可访问**，按以下顺序查找：
-  1. `/usr/local/Ascend/driver/tools/npu-smi`（由已有的 driver hostPath 挂载提供）
-  2. `/usr/local/sbin/npu-smi` (默认挂载路径)
+- **DP 容器内必须能访问 `npu-smi`**，按以下顺序查找：
+  1. `/usr/local/Ascend/driver/tools/npu-smi`
+  2. `/usr/local/sbin/npu-smi`
   3. `/usr/local/bin/npu-smi`
 
-  若宿主机的 `npu-smi` 在 `/usr/local/bin/npu-smi`，需要在 `ascend-device-plugin.yaml` 中为其增加 hostPath 挂载。
+  手动挂载驱动时，如果宿主机的 `npu-smi` 安装在 `/usr/local/bin/npu-smi`，请为该路径添加 `hostPath`。
 
 - **HAMi 版本**：
   - 基于模板的硬切分 (vNPU) 最低版本：≥ 2.7.0
@@ -73,10 +73,13 @@ kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-pl
 kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-plugin/main/ascend-device-plugin.yaml
 ```
 
-插件 Pod 使用 Ascend Docker Runtime 时，可取消 `ascend-device-plugin.yaml` 中 `ASCEND_VISIBLE_DEVICES` 的注释，并填入目标节点的实际 NPU 编号。例如，编号为 0 至 7 的 8 卡 Ascend 950DT 节点可填 `0-7`。使用 UB 的 950DT 节点需启用 UB 驱动挂载，让 DCMI 能加载宿主机的 URMA 库。已部署的 DaemonSet 可以用以下命令设置同一个变量。
+可使用 [DaemonSet 补丁](../examples/device-plugin-runtime-patch.yaml)，由 Ascend Docker Runtime 为插件 Pod 挂载 NPU、驱动库和 `npu-smi`。将 `ASCEND_VISIBLE_DEVICES` 改为目标节点的实际 NPU 编号，并使用配置了 Ascend handler 的 RuntimeClass。示例使用 0 至 7 号设备。使用 UB 的 950DT 节点需启用 UB 驱动挂载，让 DCMI 能加载宿主机的 URMA 库。
+
+创建 DaemonSet 后，从仓库根目录应用补丁。
 
 ```bash
-kubectl -n kube-system set env daemonset/hami-ascend-device-plugin --containers=device-plugin ASCEND_VISIBLE_DEVICES=0-7
+kubectl -n kube-system patch daemonset hami-ascend-device-plugin --type=strategic \
+  --patch-file examples/device-plugin-runtime-patch.yaml
 ```
 
 ## 使用
