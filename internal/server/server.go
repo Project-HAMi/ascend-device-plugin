@@ -334,9 +334,9 @@ func (ps *PluginServer) apiDevices() []*v1beta1.Device {
 	devs := ps.mgr.GetDevices()
 	devices := make([]*v1beta1.Device, 0, len(devs))
 	vCount := ps.mgr.VDeviceCount()
-	pending := ps.pendingShareChips()
+	pending := ps.pendingShareDevices()
 	for _, dev := range devs {
-		if pending[chipKey{Card: dev.CardID, Chip: dev.DeviceID}] {
+		if pending.contains(dev) {
 			continue
 		}
 		health := v1beta1.Unhealthy
@@ -416,7 +416,7 @@ func (ps *PluginServer) Allocate(ctx context.Context, reqs *v1beta1.AllocateRequ
 		devices device.ContainerDevices
 	}
 	allocations := make([]containerAllocation, 0, len(reqs.ContainerRequests))
-	pending := ps.pendingShareChips()
+	pending := ps.pendingShareDevices()
 	for _, req := range reqs.ContainerRequests {
 		containerDevs, ctrName, err := ps.popNextContainerDevices(pod, podSingleDev)
 		if err != nil {
@@ -427,12 +427,9 @@ func (ps *PluginServer) Allocate(ctx context.Context, reqs *v1beta1.AllocateRequ
 		if len(containerDevs) != len(req.DevicesIds) {
 			return nil, fmt.Errorf("device number not matched: annotation has %d, request has %d", len(containerDevs), len(req.DevicesIds))
 		}
-		if len(pending) > 0 {
-			for _, allocated := range containerDevs {
-				dev := ps.mgr.GetDeviceByUUID(allocated.UUID)
-				if dev != nil && pending[chipKey{Card: dev.CardID, Chip: dev.DeviceID}] {
-					return nil, fmt.Errorf("device-share is pending for card %d chip %d", dev.CardID, dev.DeviceID)
-				}
+		for _, allocated := range containerDevs {
+			if pending.blocksAllocation(allocated.UUID) {
+				return nil, fmt.Errorf("device-share is pending for device %s", allocated.UUID)
 			}
 		}
 		allocations = append(allocations, containerAllocation{name: ctrName, devices: containerDevs})
