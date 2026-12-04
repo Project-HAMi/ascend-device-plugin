@@ -73,8 +73,11 @@ kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-pl
 kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-plugin/main/ascend-device-plugin.yaml
 ```
 
-For an eight-card Ascend 950DT node using the Ascend container runtime,
-set the device range on the plugin DaemonSet.
+When the plugin Pod uses Ascend Docker Runtime, uncomment the `ASCEND_VISIBLE_DEVICES`
+entry in `ascend-device-plugin.yaml` and set it to the NPU IDs on the target nodes.
+For example, use `0-7` for an eight-card Ascend 950DT node with IDs 0 through 7.
+On 950DT nodes using UB, keep UB driver mounts enabled so DCMI can load the host's
+URMA libraries. For an existing DaemonSet, set the same variable on `device-plugin`.
 
 ```bash
 kubectl -n kube-system set env daemonset/hami-ascend-device-plugin --containers=device-plugin ASCEND_VISIBLE_DEVICES=0-7

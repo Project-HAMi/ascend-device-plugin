@@ -81,16 +81,12 @@ spec:
               readOnly: true
             - name: device-plugin
               mountPath: /var/lib/kubelet/device-plugins
-            - name: pod-resource
-              mountPath: /var/lib/kubelet/pod-resources
             - name: hiai-driver
               mountPath: /usr/local/Ascend/driver
               readOnly: true
             - name: host-sbin
               mountPath: /usr/local/sbin
               readOnly: true
-            - name: log-path
-              mountPath: /var/log/mindx-dl/devicePlugin
             - name: tmp
               mountPath: /tmp
             - mountPath: /usr/local/hami-shared-region
@@ -114,6 +110,9 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            # Set the NPU IDs on the target nodes when the plugin Pod uses Ascend Docker Runtime.
+            # - name: ASCEND_VISIBLE_DEVICES
+            #   value: "0-7"
             - name: ENPU_CONFIG_ROOT
               value: /var/lib/hami-enpu
             # Keep ENPU device visibility limited to the die selected by
@@ -129,19 +128,12 @@ spec:
         - name: device-plugin
           hostPath:
             path: /var/lib/kubelet/device-plugins
-        - name: pod-resource
-          hostPath:
-            path: /var/lib/kubelet/pod-resources
         - name: hiai-driver
           hostPath:
             path: /usr/local/Ascend/driver
         - name: host-sbin
           hostPath:
             path: /usr/local/sbin
-            type: DirectoryOrCreate
-        - name: log-path
-          hostPath:
-            path: /var/log/mindx-dl/devicePlugin
             type: DirectoryOrCreate
         - name: tmp
           hostPath:

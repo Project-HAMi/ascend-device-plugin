@@ -73,7 +73,7 @@ kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-pl
 kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-plugin/main/ascend-device-plugin.yaml
 ```
 
-对于使用昇腾容器运行时的 8 卡 Ascend 950DT 节点，请在插件 DaemonSet 中设置设备范围。
+插件 Pod 使用 Ascend Docker Runtime 时，可取消 `ascend-device-plugin.yaml` 中 `ASCEND_VISIBLE_DEVICES` 的注释，并填入目标节点的实际 NPU 编号。例如，编号为 0 至 7 的 8 卡 Ascend 950DT 节点可填 `0-7`。使用 UB 的 950DT 节点需启用 UB 驱动挂载，让 DCMI 能加载宿主机的 URMA 库。已部署的 DaemonSet 可以用以下命令设置同一个变量。
 
 ```bash
 kubectl -n kube-system set env daemonset/hami-ascend-device-plugin --containers=device-plugin ASCEND_VISIBLE_DEVICES=0-7

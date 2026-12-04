@@ -28,11 +28,12 @@ helm install ascend-device-plugin ./charts/ascend-device-plugin \
 
 If the HAMi chart already manages the Ascend device plugin DaemonSet, related ConfigMaps, RBAC, or RuntimeClass, do not deploy this standalone chart at the same time.
 
-## Ascend 950DT
+## Device Visibility
 
-When the plugin Pod uses the Ascend container runtime, set the device IDs
-visible to the plugin with `daemonSet.ascendVisibleDevices`. Use `0-7` on an eight-card
-Ascend 950DT node.
+When the plugin Pod uses Ascend Docker Runtime, set `daemonSet.ascendVisibleDevices`
+to the NPU IDs on the target nodes. The value is unset by default. The example
+below uses an eight-card Ascend 950DT node with IDs 0 through 7. On 950DT nodes
+using UB, keep UB driver mounts enabled so DCMI can load the host's URMA libraries.
 
 ```bash
 helm install ascend-device-plugin ./charts/ascend-device-plugin \
