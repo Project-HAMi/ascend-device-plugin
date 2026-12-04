@@ -1,6 +1,6 @@
 # ascend-device-plugin
 
-![Version: 0.2.2](https://img.shields.io/badge/Version-0.2.2-informational?style=flat-square)  ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)  ![AppVersion: v1.5.0](https://img.shields.io/badge/AppVersion-v1.5.0-informational?style=flat-square)
+![Version: 0.2.3](https://img.shields.io/badge/Version-0.2.3-informational?style=flat-square)  ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)  ![AppVersion: v1.5.0](https://img.shields.io/badge/AppVersion-v1.5.0-informational?style=flat-square)
 
 HAMi Ascend device plugin
 
@@ -27,6 +27,22 @@ helm install ascend-device-plugin ./charts/ascend-device-plugin \
 ```
 
 If the HAMi chart already manages the Ascend device plugin DaemonSet, related ConfigMaps, RBAC, or RuntimeClass, do not deploy this standalone chart at the same time.
+
+## Device Visibility
+
+Set `daemonSet.ascendVisibleDevices` to the NPU IDs on the target nodes to run
+the plugin Pod with `runtimeClass.name` and let Ascend Docker Runtime mount its
+driver libraries and `npu-smi`. The RuntimeClass handler must be configured on
+those nodes. If `runtimeClass.create` is false, use an existing RuntimeClass.
+An empty value or `void` keeps the driver's `hostPath` mounts.
+The example uses eight-card Ascend 950DT nodes with IDs 0 through 7. For 950DT
+nodes using UB, keep the runtime's UB driver mounts enabled.
+
+```bash
+helm install ascend-device-plugin ./charts/ascend-device-plugin \
+  --namespace kube-system \
+  --set-string daemonSet.ascendVisibleDevices=0-7
+```
 
 ## Existing Device Configuration
 
@@ -228,6 +244,7 @@ nodeConfig: |-
 | daemonSet.args[2] | string | `"--node_config_file"` |  |
 | daemonSet.args[3] | string | `"/node-config.yaml"` |  |
 | daemonSet.args[4] | string | `"--v=4"` |  |
+| daemonSet.ascendVisibleDevices | string | `""` | Device IDs to mount into the plugin Pod through Ascend Docker Runtime. |
 | daemonSet.name | string | `"hami-ascend-device-plugin"` | Device plugin DaemonSet name. |
 | deviceSplitCount | int | `10` | Positive integer virtual-device slots per physical NPU in hami-core and ENPU modes. A positive node vDeviceCount takes precedence; ENPU is capped at 100. Template mode keeps its template calculation. Used when config.create=true. |
 | enpu.configRoot | string | `"/var/lib/hami-enpu"` | Host directory for per-container ENPU configs. |

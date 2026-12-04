@@ -1,0 +1,19 @@
+spec:
+  template:
+    spec:
+      runtimeClassName: ascend
+      containers:
+        - name: device-plugin
+          env:
+            - name: ASCEND_VISIBLE_DEVICES
+              value: "0-7"
+          volumeMounts:
+            - mountPath: /usr/local/Ascend/driver
+              $patch: delete
+            - mountPath: /usr/local/sbin
+              $patch: delete
+      volumes:
+        - name: hiai-driver
+          $patch: delete
+        - name: host-sbin
+          $patch: delete

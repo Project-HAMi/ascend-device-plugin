@@ -9,12 +9,12 @@ This guide covers deploying `ascend-device-plugin` for use with the [HAMi](https
 [ascend-docker-runtime](https://gitcode.com/Ascend/mind-cluster/tree/master/component/ascend-docker-runtime)
 
 - **Ascend Driver Version**: ≥ 25.5
-- **`npu-smi` must be reachable on the host**, at one of the following paths (checked in order):
-  1. `/usr/local/Ascend/driver/tools/npu-smi` (from the existing driver hostPath mount)
-  2. `/usr/local/sbin/npu-smi` (mounted by default)
+- **`npu-smi` must be reachable inside the plugin container**, at one of the following paths (checked in order):
+  1. `/usr/local/Ascend/driver/tools/npu-smi`
+  2. `/usr/local/sbin/npu-smi`
   3. `/usr/local/bin/npu-smi`
 
-  If `npu-smi` is located at `/usr/local/bin/npu-smi`, please add the path mount in `ascend-device-plugin.yaml`.
+  With manual driver mounts, add a hostPath for `/usr/local/bin/npu-smi` if the host installs it there.
 
 - **HAMi Version**:
   - ≥ 2.7.0 for template-based hard slicing (vNPU)
@@ -71,6 +71,18 @@ kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-pl
 
 ```bash
 kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-plugin/main/ascend-device-plugin.yaml
+```
+
+To let Ascend Docker Runtime mount the NPU devices, driver libraries, and `npu-smi`
+for the plugin Pod, use the [DaemonSet patch](../examples/device-plugin-runtime-patch.yaml).
+Set `ASCEND_VISIBLE_DEVICES` to the NPU IDs on the target nodes and use a RuntimeClass
+with the Ascend handler. The example selects IDs 0 through 7. On 950DT nodes using UB,
+keep UB driver mounts enabled so DCMI can load the host's URMA libraries.
+Run the patch from the repository root after creating the DaemonSet.
+
+```bash
+kubectl -n kube-system patch daemonset hami-ascend-device-plugin --type=strategic \
+  --patch-file examples/device-plugin-runtime-patch.yaml
 ```
 
 ## Usage
