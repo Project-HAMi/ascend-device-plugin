@@ -27,6 +27,8 @@ import (
 	"time"
 
 	"k8s.io/klog/v2"
+
+	"github.com/Project-HAMi/ascend-device-plugin/internal/manager"
 )
 
 // chipKey identifies an NPU chip by npu-smi's -i (card) and -c (chip) coordinates.
@@ -97,12 +99,27 @@ func resolveNpuSmi() (string, error) {
 	return "", fmt.Errorf("npu-smi not found in %v or PATH", npuSmiCandidates)
 }
 
-// shareTarget is a chip whose device-share still has to be enabled: the
-// npu-smi coordinates to set it plus the logic ID under which the driver
-// reports the processes running on it.
+// shareTarget identifies a chip and records whether setting device-share failed at startup.
 type shareTarget struct {
 	chipKey
-	LogicID int32
+	LogicID     int32
+	uuid        string
+	hardFailure bool
+}
+
+type pendingShareDevices struct {
+	busyChips       map[chipKey]bool
+	busyUUIDs       map[string]bool
+	hardFailedUUIDs map[string]bool
+}
+
+func (pending pendingShareDevices) contains(dev *manager.Device) bool {
+	return pending.hardFailedUUIDs[dev.UUID] || pending.busyChips[chipKey{Card: dev.CardID, Chip: dev.DeviceID}]
+}
+
+// blocksAllocation preserves busy-only startup behavior while a hard failure opens the retry path.
+func (pending pendingShareDevices) blocksAllocation(uuid string) bool {
+	return len(pending.hardFailedUUIDs) > 0 && (pending.hardFailedUUIDs[uuid] || pending.busyUUIDs[uuid])
 }
 
 // applyDeviceShare sets device-share on every chip unconditionally; npu-smi
@@ -129,57 +146,43 @@ func applyDeviceShare(chips []chipKey, enabled bool) error {
 	return nil
 }
 
-// enableNodeDeviceShare enables device sharing for hami-core or ENPU: it turns
-// device-share on for every chip on the node when it runs with a runtime
-// soft-slice backend. Called once at startup and idempotent (npu-smi accepts
-// redundant set commands). On a node without such a backend it is a no-op and
-// never writes -d 0.
-//
-// The driver refuses to switch a chip that still runs a workload, and that
-// condition clears on its own once the workload finishes. Chips the driver
-// reports as in use (Manager.IsDeviceInUse, the DCMI process list) are
-// therefore skipped and queued in ps.pendingDeviceShare for
-// retryPendingDeviceShare, so that busy chips do not take every device on the
-// node offline, even when every chip is busy. Any other npu-smi failure
-// (binary missing, set refused on an idle chip) still aborts startup so
-// kubelet restarts and retries, as before.
+// enableNodeDeviceShare enables sharing and queues chips that cannot enable it at startup.
 func (ps *PluginServer) enableNodeDeviceShare() error {
 	if !ps.mgr.IsHamiVnpuCore() && !managerUsesENPU(ps.mgr) {
 		klog.V(3).Infof("node %s has no runtime soft-slice backend, skipping device-share", ps.nodeName)
 		return nil
 	}
 	seen := map[chipKey]bool{}
-	var chips []shareTarget
+	var pending []shareTarget
+	var errs []error
 	for _, d := range ps.mgr.GetDevices() {
 		key := chipKey{Card: d.CardID, Chip: d.DeviceID}
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		chips = append(chips, shareTarget{chipKey: key, LogicID: d.LogicID})
-	}
-	if len(chips) == 0 {
-		klog.Warningf("node %s is hami-vnpu-core but no devices found for device-share", ps.nodeName)
-		return nil
-	}
-	var pending []shareTarget
-	var errs []error
-	for _, c := range chips {
+		c := shareTarget{chipKey: key, LogicID: d.LogicID, uuid: d.UUID}
 		busy, err := ps.tryEnableDeviceShare(c)
 		switch {
 		case err != nil:
 			errs = append(errs, err)
+			c.hardFailure = true
+			pending = append(pending, c)
 		case busy:
 			klog.Warningf("device-share not enabled on card %d chip %d of node %s yet: a workload still runs on it, will retry once it is free",
 				c.Card, c.Chip, ps.nodeName)
 			pending = append(pending, c)
 		}
 	}
+	ps.setPendingDeviceShare(pending)
+	if len(seen) == 0 {
+		klog.Warningf("node %s is hami-vnpu-core but no devices found for device-share", ps.nodeName)
+		return nil
+	}
+	klog.Infof("device-share enabled on %d of %d chip(s) of node %s", len(seen)-len(pending), len(seen), ps.nodeName)
 	if len(errs) > 0 {
 		return fmt.Errorf("enable node device-share: %w", errors.Join(errs...))
 	}
-	ps.setPendingDeviceShare(pending)
-	klog.Infof("device-share enabled on %d of %d chip(s) of node %s", len(chips)-len(pending), len(chips), ps.nodeName)
 	return nil
 }
 
@@ -198,8 +201,14 @@ func (ps *PluginServer) tryEnableDeviceShare(c shareTarget) (busy bool, err erro
 	} else if inUse {
 		return true, nil
 	}
+	if !ps.shareTargetMatchesInventory(c) {
+		return false, fmt.Errorf("device mapping changed for %s", c.uuid)
+	}
 	setErr := applyDeviceShare([]chipKey{c.chipKey}, true)
 	if setErr == nil {
+		if !ps.shareTargetMatchesInventory(c) {
+			return false, fmt.Errorf("device mapping changed for %s", c.uuid)
+		}
 		return false, nil
 	}
 	if inUse, err := ps.mgr.IsDeviceInUse(c.LogicID); err == nil && inUse {
@@ -208,10 +217,15 @@ func (ps *PluginServer) tryEnableDeviceShare(c shareTarget) (busy bool, err erro
 	return false, setErr
 }
 
-// retryPendingDeviceShare re-drives the chips that were in use at startup and
-// drops the ones that switch. Called from watchAndRegister on every tick, so a
-// chip that is still in use is logged at V(3) only: it stays pending for as
-// long as the workload occupying it runs.
+func (ps *PluginServer) shareTargetMatchesInventory(c shareTarget) bool {
+	if !c.hardFailure {
+		return true
+	}
+	d := ps.mgr.GetDeviceByUUID(c.uuid)
+	return d != nil && d.CardID == c.Card && d.DeviceID == c.Chip && d.LogicID == c.LogicID
+}
+
+// retryPendingDeviceShare removes each queued chip once sharing is enabled.
 func (ps *PluginServer) retryPendingDeviceShare() {
 	queued := ps.snapshotPendingDeviceShare()
 	if len(queued) == 0 {
@@ -219,6 +233,15 @@ func (ps *PluginServer) retryPendingDeviceShare() {
 	}
 	var pending []shareTarget
 	for _, c := range queued {
+		if c.hardFailure {
+			d := ps.mgr.GetDeviceByUUID(c.uuid)
+			if d == nil {
+				pending = append(pending, c)
+				continue
+			}
+			c.chipKey = chipKey{Card: d.CardID, Chip: d.DeviceID}
+			c.LogicID = d.LogicID
+		}
 		busy, err := ps.tryEnableDeviceShare(c)
 		switch {
 		case err != nil:
@@ -253,20 +276,24 @@ func (ps *PluginServer) snapshotPendingDeviceShare() []shareTarget {
 	return append([]shareTarget(nil), ps.pendingDeviceShare...)
 }
 
-// pendingShareChips is the set of chips that are not registered yet. A chip
-// whose device-share the driver refused is still running a workload under the
-// previous whole-chip layout, so advertising it would let the scheduler place
-// sliced workloads on a chip that cannot slice. It is withheld from both
-// kubelet and the HAMi node annotation until the switch succeeds.
-func (ps *PluginServer) pendingShareChips() map[chipKey]bool {
+// pendingShareDevices reports the devices withheld until device-share succeeds.
+func (ps *PluginServer) pendingShareDevices() pendingShareDevices {
 	ps.pendingMu.RLock()
 	defer ps.pendingMu.RUnlock()
+	var pending pendingShareDevices
 	if len(ps.pendingDeviceShare) == 0 {
-		return nil
+		return pending
 	}
-	chips := make(map[chipKey]bool, len(ps.pendingDeviceShare))
+	pending.busyChips = make(map[chipKey]bool, len(ps.pendingDeviceShare))
+	pending.busyUUIDs = make(map[string]bool)
+	pending.hardFailedUUIDs = make(map[string]bool)
 	for _, c := range ps.pendingDeviceShare {
-		chips[c.chipKey] = true
+		if c.hardFailure {
+			pending.hardFailedUUIDs[c.uuid] = true
+		} else {
+			pending.busyChips[c.chipKey] = true
+			pending.busyUUIDs[c.uuid] = true
+		}
 	}
-	return chips
+	return pending
 }

@@ -81,11 +81,7 @@ type PluginServer struct {
 	// when the set actually changed.
 	lastPublishedDevices string
 
-	// pendingDeviceShare lists the chips whose device-share could not be
-	// enabled because the driver reported a workload still running on them.
-	// Written by Start and then by watchAndRegister on every tick, and read by
-	// ListAndWatch and registerHAMi, which leave these chips unregistered, so
-	// every access goes through pendingMu.
+	// pendingDeviceShare lists chips still waiting for sharing to be enabled.
 	pendingDeviceShare []shareTarget
 	pendingMu          sync.RWMutex
 
@@ -214,11 +210,8 @@ func (ps *PluginServer) Start() error {
 		return err
 	}
 	if err := ps.enableNodeDeviceShare(); err != nil {
-		return err
+		klog.Warningf("device-share is pending on node %s: %v", ps.nodeName, err)
 	}
-	// The device set below is what the first ListAndWatch response publishes.
-	// Taken after device-share so that chips withheld for a running workload
-	// are already excluded.
 	ps.lastPublishedDevices = ps.deviceFingerprint()
 	err = ps.serve()
 	if err != nil {
@@ -341,9 +334,9 @@ func (ps *PluginServer) apiDevices() []*v1beta1.Device {
 	devs := ps.mgr.GetDevices()
 	devices := make([]*v1beta1.Device, 0, len(devs))
 	vCount := ps.mgr.VDeviceCount()
-	pending := ps.pendingShareChips()
+	pending := ps.pendingShareDevices()
 	for _, dev := range devs {
-		if pending[chipKey{Card: dev.CardID, Chip: dev.DeviceID}] {
+		if pending.contains(dev) {
 			continue
 		}
 		health := v1beta1.Unhealthy
@@ -418,7 +411,12 @@ func (ps *PluginServer) Allocate(ctx context.Context, reqs *v1beta1.AllocateRequ
 	// kubelet may call Allocate multiple times for the same pod, each time with
 	// a subset of containers. Use pop semantics to match each request with its
 	// corresponding containerDevices.
-	responses := v1beta1.AllocateResponse{}
+	type containerAllocation struct {
+		name    string
+		devices device.ContainerDevices
+	}
+	allocations := make([]containerAllocation, 0, len(reqs.ContainerRequests))
+	pending := ps.pendingShareDevices()
 	for _, req := range reqs.ContainerRequests {
 		containerDevs, ctrName, err := ps.popNextContainerDevices(pod, podSingleDev)
 		if err != nil {
@@ -429,8 +427,17 @@ func (ps *PluginServer) Allocate(ctx context.Context, reqs *v1beta1.AllocateRequ
 		if len(containerDevs) != len(req.DevicesIds) {
 			return nil, fmt.Errorf("device number not matched: annotation has %d, request has %d", len(containerDevs), len(req.DevicesIds))
 		}
+		for _, allocated := range containerDevs {
+			if pending.blocksAllocation(allocated.UUID) {
+				return nil, fmt.Errorf("device-share is pending for device %s", allocated.UUID)
+			}
+		}
+		allocations = append(allocations, containerAllocation{name: ctrName, devices: containerDevs})
+	}
 
-		resp, err := ps.buildContainerAllocateResponse(pod, ctrName, containerDevs, rtInfoLookup)
+	responses := v1beta1.AllocateResponse{}
+	for _, allocation := range allocations {
+		resp, err := ps.buildContainerAllocateResponse(pod, allocation.name, allocation.devices, rtInfoLookup)
 		if err != nil {
 			return nil, fmt.Errorf("build container allocate response: %w", err)
 		}

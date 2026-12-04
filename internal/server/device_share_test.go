@@ -390,11 +390,7 @@ func TestEnableNodeDeviceShare_RefusedSetOnChipTakenMeanwhile(t *testing.T) {
 	}
 }
 
-// TestEnableNodeDeviceShare_OtherFailureStillFailsFast makes sure only chips
-// in use are tolerated: an npu-smi failure on an idle chip (here exit status
-// 1) aborts startup as before, even when the other chips switched fine, and
-// nothing is queued.
-func TestEnableNodeDeviceShare_OtherFailureStillFailsFast(t *testing.T) {
+func TestEnableNodeDeviceShare_QueuesIdleChipFailure(t *testing.T) {
 	var calls [][]string
 	withFakeNpuSmi(t, func(args ...string) ([]byte, error) {
 		calls = append(calls, append([]string(nil), args...))
@@ -404,8 +400,8 @@ func TestEnableNodeDeviceShare_OtherFailureStillFailsFast(t *testing.T) {
 		return nil, nil
 	})
 	ps := hamiVnpuCoreServer(nil,
-		&manager.Device{LogicID: 0, CardID: 0, DeviceID: 0},
-		&manager.Device{LogicID: 1, CardID: 1, DeviceID: 0},
+		&manager.Device{UUID: "uuid0", LogicID: 0, CardID: 0, DeviceID: 0},
+		&manager.Device{UUID: "uuid1", LogicID: 1, CardID: 1, DeviceID: 0},
 	)
 
 	err := ps.enableNodeDeviceShare()
@@ -418,8 +414,9 @@ func TestEnableNodeDeviceShare_OtherFailureStillFailsFast(t *testing.T) {
 	if got := len(calls); got != 2 {
 		t.Fatalf("every chip must still be attempted, got %d calls: %v", got, calls)
 	}
-	if len(ps.pendingDeviceShare) != 0 {
-		t.Fatalf("nothing should be queued when startup fails, got %v", ps.pendingDeviceShare)
+	wantPending := []shareTarget{{chipKey: chipKey{Card: 1, Chip: 0}, LogicID: 1, uuid: "uuid1", hardFailure: true}}
+	if !reflect.DeepEqual(ps.pendingDeviceShare, wantPending) {
+		t.Fatalf("only the failed idle chip must be queued for retry:\ngot  %v\nwant %v", ps.pendingDeviceShare, wantPending)
 	}
 }
 
