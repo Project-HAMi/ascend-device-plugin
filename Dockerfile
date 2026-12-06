@@ -54,9 +54,11 @@ RUN cd /usr/local/enpu-runtime-assets && \
     test -s libvruntime.so && test -s enpu-monitor && test -s ld.so.preload && \
     test -s build-info.json && test -s LICENSE.ubs-virt && sha256sum -c SHA256SUMS
 
-FROM scratch AS umdk-archive
-ADD https://mirrors.huaweicloud.com/ascend/archive/deb/unifiedbus/common/umdk-urma-26.06.0-B016.glibc217.aarch64.deb.tar.gz \
-    /umdk-urma.tar.gz
+FROM build AS umdk-archive
+RUN wget --no-verbose --tries=5 --waitretry=5 --timeout=60 \
+    --retry-on-http-error=429,500,502,503,504 \
+    -O /umdk-urma.tar.gz \
+    https://mirrors.huaweicloud.com/ascend/archive/deb/unifiedbus/common/umdk-urma-26.06.0-B016.glibc217.aarch64.deb.tar.gz
 
 # Build with an ARM64 Ubuntu base that provides glibc 2.34 or newer.
 FROM runtime-release AS runtime-950dt
