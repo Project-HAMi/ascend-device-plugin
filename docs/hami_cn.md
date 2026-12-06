@@ -83,7 +83,7 @@ docker buildx build --platform linux/arm64 --target runtime-950dt \
   --tag registry.example.com/hami/ascend-device-plugin:950dt --push .
 ```
 
-将 DaemonSet 的插件镜像或 Helm 的 `image.repository` 和 `image.tag` 指向构建产物，保留原有宿主机驱动挂载，并留空 `ASCEND_VISIBLE_DEVICES`。宿主机驱动需兼容镜像内的 UMDK 软件包。
+将 DaemonSet 的插件镜像或 Helm 的 `image.repository` 和 `image.tag` 指向构建产物。混合节点集群需通过 `nodeSelector` 将此 DaemonSet 限定在 ARM64 950DT 节点。保留原有宿主机驱动挂载，并留空 `ASCEND_VISIBLE_DEVICES`。宿主机驱动需兼容镜像内的 UMDK 软件包。
 
 #### 可选的 Ascend Docker Runtime 挂载
 

@@ -83,7 +83,7 @@ docker buildx build --platform linux/arm64 --target runtime-950dt \
   --tag registry.example.com/hami/ascend-device-plugin:950dt --push .
 ```
 
-Use the resulting image in the DaemonSet, or set Helm `image.repository` and `image.tag` to the resulting image. Keep the existing host driver mounts and leave `ASCEND_VISIBLE_DEVICES` unset. Use a host driver compatible with the image's UMDK package.
+Use the resulting image in the DaemonSet, or set Helm `image.repository` and `image.tag` to the resulting image. In a mixed cluster, restrict this DaemonSet to ARM64 950DT nodes with `nodeSelector`. Keep the existing host driver mounts and leave `ASCEND_VISIBLE_DEVICES` unset. Use a host driver compatible with the image's UMDK package.
 
 #### Optional Ascend Docker Runtime mounts
 
