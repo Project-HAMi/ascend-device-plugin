@@ -29,12 +29,15 @@ import (
 
 	"google.golang.org/grpc"
 	v1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/klog/v2"
 	"k8s.io/kubelet/pkg/apis/deviceplugin/v1beta1"
 
 	// "github.com/Project-HAMi/HAMi/pkg/device/ascend"
 	"github.com/Project-HAMi/HAMi/pkg/device"
 	"github.com/Project-HAMi/HAMi/pkg/util"
+	"github.com/Project-HAMi/HAMi/pkg/util/client"
+	"github.com/Project-HAMi/HAMi/pkg/util/nodelock"
 	"github.com/Project-HAMi/ascend-device-plugin/internal/cleanup"
 	"github.com/Project-HAMi/ascend-device-plugin/internal/manager"
 )
@@ -378,9 +381,10 @@ func (ps *PluginServer) GetPreferredAllocation(context.Context, *v1beta1.Preferr
 func (ps *PluginServer) Allocate(ctx context.Context, reqs *v1beta1.AllocateRequest) (*v1beta1.AllocateResponse, error) {
 	klog.V(5).Infof("Allocate: %v", reqs)
 	success := false
+	preserveBinding := false
 	var pod *v1.Pod
 	defer func() {
-		if pod == nil {
+		if pod == nil || preserveBinding {
 			return
 		}
 		if success {
@@ -417,6 +421,7 @@ func (ps *PluginServer) Allocate(ctx context.Context, reqs *v1beta1.AllocateRequ
 	}
 	allocations := make([]containerAllocation, 0, len(reqs.ContainerRequests))
 	pending := ps.pendingShareDevices()
+	var pendingUUIDs []string
 	for _, req := range reqs.ContainerRequests {
 		containerDevs, ctrName, err := ps.popNextContainerDevices(pod, podSingleDev)
 		if err != nil {
@@ -429,10 +434,29 @@ func (ps *PluginServer) Allocate(ctx context.Context, reqs *v1beta1.AllocateRequ
 		}
 		for _, allocated := range containerDevs {
 			if pending.blocksAllocation(allocated.UUID) {
-				return nil, fmt.Errorf("device-share is pending for device %s", allocated.UUID)
+				pendingUUIDs = append(pendingUUIDs, allocated.UUID)
 			}
 		}
 		allocations = append(allocations, containerAllocation{name: ctrName, devices: containerDevs})
+	}
+	if len(pendingUUIDs) > 0 {
+		preserveBinding = true
+		lock, err := ps.deviceShareNodeLock(ctx, pod)
+		if err != nil {
+			return nil, err
+		}
+		klog.Infof("waiting for device-share on devices %v for pod %s/%s", pendingUUIDs, pod.Namespace, pod.Name)
+		waitErr := ps.waitForDeviceShare(ctx, pendingUUIDs)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := ps.checkAllocationBinding(ctx, pod, lock); err != nil {
+			return nil, err
+		}
+		preserveBinding = false
+		if waitErr != nil {
+			return nil, fmt.Errorf("device-share is still pending for devices %v: %w", pendingUUIDs, waitErr)
+		}
 	}
 
 	responses := v1beta1.AllocateResponse{}
@@ -453,6 +477,47 @@ func (ps *PluginServer) Allocate(ctx context.Context, reqs *v1beta1.AllocateRequ
 	klog.V(5).Infof("allocate response: %+v", responses.ContainerResponses)
 	success = true
 	return &responses, nil
+}
+
+func (ps *PluginServer) deviceShareNodeLock(ctx context.Context, pod *v1.Pod) (string, error) {
+	node, err := client.GetClient().CoreV1().Nodes().Get(ctx, ps.nodeName, metav1.GetOptions{})
+	if err != nil {
+		return "", fmt.Errorf("read node lock for device-share wait: %w", err)
+	}
+	lock := node.Annotations[NodeLockAscend]
+	if lock == "" {
+		return "", fmt.Errorf("node lock is missing for pod %s/%s", pod.Namespace, pod.Name)
+	}
+	lockedAt, namespace, name, err := nodelock.ParseNodeLock(lock)
+	if err != nil {
+		return "", fmt.Errorf("invalid node lock for device-share wait: %w", err)
+	}
+	if time.Since(lockedAt) > nodelock.NodeLockTimeout || name != "" && (namespace != pod.Namespace || name != pod.Name) {
+		return "", fmt.Errorf("pod %s/%s no longer holds the node lock", pod.Namespace, pod.Name)
+	}
+	return lock, nil
+}
+
+func (ps *PluginServer) checkAllocationBinding(ctx context.Context, pod *v1.Pod, lock string) error {
+	current, err := client.GetClient().CoreV1().Pods(pod.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("confirm allocation binding after waiting for device-share: %w", err)
+	}
+	if current.UID != pod.UID || current.Namespace != pod.Namespace || current.Name != pod.Name ||
+		current.DeletionTimestamp != nil || current.Status.Phase == v1.PodFailed || current.Status.Phase == v1.PodSucceeded ||
+		current.Annotations[util.DeviceBindPhase] != pod.Annotations[util.DeviceBindPhase] ||
+		current.Annotations[ps.toAllocDeviceAnno] != pod.Annotations[ps.toAllocDeviceAnno] ||
+		current.Annotations[ps.allocAnno] != pod.Annotations[ps.allocAnno] {
+		return fmt.Errorf("allocation binding changed for pod %s/%s while waiting for device-share", pod.Namespace, pod.Name)
+	}
+	currentLock, err := ps.deviceShareNodeLock(ctx, pod)
+	if err != nil {
+		return fmt.Errorf("allocation binding changed while waiting for device-share: %w", err)
+	}
+	if currentLock != lock {
+		return fmt.Errorf("allocation binding changed for pod %s/%s while waiting for device-share", pod.Namespace, pod.Name)
+	}
+	return ctx.Err()
 }
 
 func (ps *PluginServer) PreStartContainer(context.Context, *v1beta1.PreStartContainerRequest) (*v1beta1.PreStartContainerResponse, error) {

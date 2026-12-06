@@ -22,10 +22,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/klog/v2"
 
 	"github.com/Project-HAMi/ascend-device-plugin/internal/manager"
@@ -54,6 +56,9 @@ var npuSmiTimeout = 30 * time.Second
 // multiDiePolicyTimeout bounds the multi-die-policy probe, which runs before
 // the plugin serves anything.
 var multiDiePolicyTimeout = 10 * time.Second
+
+// deviceShareAllocateTimeout allows one regular 30-second device-share retry cycle before failing allocation.
+var deviceShareAllocateTimeout = 40 * time.Second
 
 // runNpuSmi runs npu-smi and returns combined output. A package var so tests
 // can substitute a fake.
@@ -119,7 +124,17 @@ func (pending pendingShareDevices) contains(dev *manager.Device) bool {
 
 // blocksAllocation preserves busy-only startup behavior while a hard failure opens the retry path.
 func (pending pendingShareDevices) blocksAllocation(uuid string) bool {
-	return len(pending.hardFailedUUIDs) > 0 && (pending.hardFailedUUIDs[uuid] || pending.busyUUIDs[uuid])
+	return len(pending.hardFailedUUIDs) > 0 && pending.containsUUID(uuid)
+}
+
+func (pending pendingShareDevices) containsUUID(uuid string) bool {
+	return pending.hardFailedUUIDs[uuid] || pending.busyUUIDs[uuid]
+}
+
+func (ps *PluginServer) waitForDeviceShare(ctx context.Context, uuids []string) error {
+	return wait.PollUntilContextTimeout(ctx, 200*time.Millisecond, deviceShareAllocateTimeout, true, func(context.Context) (bool, error) {
+		return !slices.ContainsFunc(uuids, ps.pendingShareDevices().containsUUID), nil
+	})
 }
 
 // applyDeviceShare sets device-share on every chip unconditionally; npu-smi
