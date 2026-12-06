@@ -114,6 +114,9 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            # Use examples/device-plugin-runtime-patch.yaml to enable Ascend Docker Runtime mounts.
+            # - name: ASCEND_VISIBLE_DEVICES
+            #   value: "0-7"
             - name: ENPU_CONFIG_ROOT
               value: /var/lib/hami-enpu
             # Keep ENPU device visibility limited to the die selected by

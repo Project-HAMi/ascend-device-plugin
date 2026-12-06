@@ -30,6 +30,9 @@ If the HAMi chart already manages the Ascend device plugin DaemonSet, related Co
 
 ## Device Visibility
 
+On Ascend 950DT, use the [plugin image with UMDK](../../docs/hami.md#ascend-950dt-device-plugin-image)
+via `image.repository` and `image.tag` with `daemonSet.ascendVisibleDevices` left empty.
+
 Set `daemonSet.ascendVisibleDevices` to the NPU IDs on the target nodes to run
 the plugin Pod with `runtimeClass.name` and let Ascend Docker Runtime mount its
 driver libraries and `npu-smi`. The RuntimeClass handler must be configured on

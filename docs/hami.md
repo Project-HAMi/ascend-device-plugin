@@ -73,12 +73,23 @@ kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-pl
 kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-plugin/main/ascend-device-plugin.yaml
 ```
 
-To let Ascend Docker Runtime mount the NPU devices, driver libraries, and `npu-smi`
-for the plugin Pod, use the [DaemonSet patch](../examples/device-plugin-runtime-patch.yaml).
-Set `ASCEND_VISIBLE_DEVICES` to the NPU IDs on the target nodes and use a RuntimeClass
-with the Ascend handler. The example selects IDs 0 through 7. On 950DT nodes using UB,
-keep UB driver mounts enabled so DCMI can load the host's URMA libraries.
-Run the patch from the repository root after creating the DaemonSet.
+#### Ascend 950DT device plugin image
+
+On 950DT nodes using UB, build the ARM64 plugin image with UMDK user-space libraries and providers after [preparing the build assets](../README.md#compile).
+
+```bash
+docker buildx build --platform linux/arm64 --target runtime-950dt \
+  --build-arg BASE_IMAGE=ubuntu:24.04 \
+  --tag registry.example.com/hami/ascend-device-plugin:950dt --push .
+```
+
+Use the resulting image in the DaemonSet, or set Helm `image.repository` and `image.tag` to the resulting image. Keep the existing host driver mounts and leave `ASCEND_VISIBLE_DEVICES` unset. Use a host driver compatible with the image's UMDK package.
+
+#### Optional Ascend Docker Runtime mounts
+
+Use the [DaemonSet patch](../examples/device-plugin-runtime-patch.yaml) to mount NPU devices, driver libraries, and `npu-smi` through Ascend Docker Runtime. Set `ASCEND_VISIBLE_DEVICES` to the IDs on the target nodes and use a RuntimeClass with the Ascend handler. The example selects IDs 0 through 7. On 950DT, enable the runtime's UB mounts for this option.
+
+Apply the patch from the repository root after creating the DaemonSet.
 
 ```bash
 kubectl -n kube-system patch daemonset hami-ascend-device-plugin --type=strategic \

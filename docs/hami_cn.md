@@ -73,7 +73,21 @@ kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-pl
 kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-plugin/main/ascend-device-plugin.yaml
 ```
 
-可使用 [DaemonSet 补丁](../examples/device-plugin-runtime-patch.yaml)，由 Ascend Docker Runtime 为插件 Pod 挂载 NPU、驱动库和 `npu-smi`。将 `ASCEND_VISIBLE_DEVICES` 改为目标节点的实际 NPU 编号，并使用配置了 Ascend handler 的 RuntimeClass。示例使用 0 至 7 号设备。使用 UB 的 950DT 节点需启用 UB 驱动挂载，让 DCMI 能加载宿主机的 URMA 库。
+#### Ascend 950DT 插件镜像
+
+使用 UB 的 950DT 节点可在[准备构建产物](../README_cn.md)后，构建带 UMDK 用户态库和 provider 的 ARM64 插件镜像。
+
+```bash
+docker buildx build --platform linux/arm64 --target runtime-950dt \
+  --build-arg BASE_IMAGE=ubuntu:24.04 \
+  --tag registry.example.com/hami/ascend-device-plugin:950dt --push .
+```
+
+将 DaemonSet 的插件镜像或 Helm 的 `image.repository` 和 `image.tag` 指向构建产物，保留原有宿主机驱动挂载，并留空 `ASCEND_VISIBLE_DEVICES`。宿主机驱动需兼容镜像内的 UMDK 软件包。
+
+#### 可选的 Ascend Docker Runtime 挂载
+
+可使用 [DaemonSet 补丁](../examples/device-plugin-runtime-patch.yaml)，由 Ascend Docker Runtime 为插件 Pod 挂载 NPU、驱动库和 `npu-smi`。将 `ASCEND_VISIBLE_DEVICES` 改为目标节点的实际 NPU 编号，并使用配置了 Ascend handler 的 RuntimeClass。示例使用 0 至 7 号设备。950DT 节点采用这种方式时需启用 runtime 的 UB 挂载。
 
 创建 DaemonSet 后，从仓库根目录应用补丁。
 

@@ -5,6 +5,7 @@ spec:
       containers:
         - name: device-plugin
           env:
+            # Set the range to the NPU IDs on the target nodes.
             - name: ASCEND_VISIBLE_DEVICES
               value: "0-7"
           volumeMounts:
