@@ -87,14 +87,7 @@ docker buildx build --platform linux/arm64 --target runtime-950dt \
 
 #### 可选的 Ascend Docker Runtime 挂载
 
-可使用 [DaemonSet 补丁](../examples/device-plugin-runtime-patch.yaml)，由 Ascend Docker Runtime 为插件 Pod 挂载 NPU、驱动库和 `npu-smi`。将 `ASCEND_VISIBLE_DEVICES` 改为目标节点的实际 NPU 编号，并使用配置了 Ascend handler 的 RuntimeClass。示例使用 0 至 7 号设备。950DT 节点采用这种方式时需启用 runtime 的 UB 挂载。
-
-创建 DaemonSet 后，从仓库根目录应用补丁。
-
-```bash
-kubectl -n kube-system patch daemonset hami-ascend-device-plugin --type=strategic \
-  --patch-file examples/device-plugin-runtime-patch.yaml
-```
+在本地的 `ascend-device-plugin.yaml` 中取消 `runtimeClassName: ascend` 和 `ASCEND_VISIBLE_DEVICES` 的注释，并填写目标节点的 NPU 编号。从 `volumeMounts` 和 `volumes` 中都移除 `hiai-driver` 和 `host-sbin`，然后应用修改后的 YAML。950DT 节点需保持 Ascend Docker Runtime 的 UB 挂载开启。
 
 ## 使用
 

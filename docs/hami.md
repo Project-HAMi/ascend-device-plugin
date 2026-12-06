@@ -87,14 +87,7 @@ Use the resulting image in the DaemonSet, or set Helm `image.repository` and `im
 
 #### Optional Ascend Docker Runtime mounts
 
-Use the [DaemonSet patch](../examples/device-plugin-runtime-patch.yaml) to mount NPU devices, driver libraries, and `npu-smi` through Ascend Docker Runtime. Set `ASCEND_VISIBLE_DEVICES` to the IDs on the target nodes and use a RuntimeClass with the Ascend handler. The example selects IDs 0 through 7. On 950DT, enable the runtime's UB mounts for this option.
-
-Apply the patch from the repository root after creating the DaemonSet.
-
-```bash
-kubectl -n kube-system patch daemonset hami-ascend-device-plugin --type=strategic \
-  --patch-file examples/device-plugin-runtime-patch.yaml
-```
+In a local copy of `ascend-device-plugin.yaml`, uncomment `runtimeClassName: ascend` and `ASCEND_VISIBLE_DEVICES`. Set the value to the NPU IDs on the target nodes. Remove `hiai-driver` and `host-sbin` from both `volumeMounts` and `volumes`, then apply the edited manifest. On 950DT, keep Ascend Docker Runtime's UB mounts enabled.
 
 ## Usage
 
