@@ -87,7 +87,7 @@ docker buildx build --platform linux/arm64 --target runtime-950dt \
 
 #### 可选的 Ascend Docker Runtime 挂载
 
-在本地的 `ascend-device-plugin.yaml` 中取消 `runtimeClassName: ascend` 和 `ASCEND_VISIBLE_DEVICES` 的注释，并填写目标节点的 NPU 编号。从 `volumeMounts` 和 `volumes` 中都移除 `hiai-driver` 和 `host-sbin`，然后应用修改后的 YAML。950DT 节点需保持 Ascend Docker Runtime 的 UB 挂载开启。
+在本地的 `ascend-device-plugin.yaml` 中，将 `spec.template.spec.runtimeClassName` 设为 `ascend`，并在 `device-plugin` 容器的 `env` 中设置 `ASCEND_VISIBLE_DEVICES`，值为目标节点的 NPU 编号，例如 `0-7`。从 `volumeMounts` 和 `volumes` 中都移除 `hiai-driver` 和 `host-sbin`，然后应用修改后的 YAML。950DT 节点需保持 Ascend Docker Runtime 的 UB 挂载开启。
 
 ## 使用
 

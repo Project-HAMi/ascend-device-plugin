@@ -87,7 +87,7 @@ Use the resulting image in the DaemonSet, or set Helm `image.repository` and `im
 
 #### Optional Ascend Docker Runtime mounts
 
-In a local copy of `ascend-device-plugin.yaml`, uncomment `runtimeClassName: ascend` and `ASCEND_VISIBLE_DEVICES`. Set the value to the NPU IDs on the target nodes. Remove `hiai-driver` and `host-sbin` from both `volumeMounts` and `volumes`, then apply the edited manifest. On 950DT, keep Ascend Docker Runtime's UB mounts enabled.
+In a local copy of `ascend-device-plugin.yaml`, set `spec.template.spec.runtimeClassName` to `ascend` and add `ASCEND_VISIBLE_DEVICES` to the `device-plugin` container's `env`. Use the target nodes' NPU IDs, such as `0-7`. Remove `hiai-driver` and `host-sbin` from both `volumeMounts` and `volumes`, then apply the edited manifest. On 950DT, keep Ascend Docker Runtime's UB mounts enabled.
 
 ## Usage
 

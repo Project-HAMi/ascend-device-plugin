@@ -52,8 +52,6 @@ spec:
     spec:
       priorityClassName: "system-node-critical"
       serviceAccountName: hami-ascend
-      # Uncomment with ASCEND_VISIBLE_DEVICES to use Ascend Docker Runtime mounts.
-      # runtimeClassName: ascend
       containers:
         - image: projecthami/ascend-device-plugin:v1.5.0
           imagePullPolicy: IfNotPresent
@@ -116,9 +114,6 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
-            # For runtime mounts, uncomment and remove hiai-driver and host-sbin from volumeMounts and volumes.
-            # - name: ASCEND_VISIBLE_DEVICES
-            #   value: "0-7"
             - name: ENPU_CONFIG_ROOT
               value: /var/lib/hami-enpu
             # Keep ENPU device visibility limited to the die selected by
