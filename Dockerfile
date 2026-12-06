@@ -55,14 +55,16 @@ RUN cd /usr/local/enpu-runtime-assets && \
     test -s build-info.json && test -s LICENSE.ubs-virt && sha256sum -c SHA256SUMS
 
 FROM scratch AS umdk-archive
-ADD --checksum=sha256:e55de7d5db24d58c35ae72b35beccc44c52ba2e449ec7d25961bd1e3f256562d \
-    https://mirrors.huaweicloud.com/ascend/archive/deb/unifiedbus/common/umdk-urma-26.06.0-B016.glibc217.aarch64.deb.tar.gz \
+ADD https://mirrors.huaweicloud.com/ascend/archive/deb/unifiedbus/common/umdk-urma-26.06.0-B016.glibc217.aarch64.deb.tar.gz \
     /umdk-urma.tar.gz
 
 # Build with an ARM64 Ubuntu base that provides glibc 2.34 or newer.
 FROM runtime-release AS runtime-950dt
 RUN --mount=type=bind,from=umdk-archive,source=/umdk-urma.tar.gz,target=/tmp/umdk-urma.tar.gz \
     test "$(dpkg --print-architecture)" = arm64 && \
+    printf '%s  %s\n' \
+        e55de7d5db24d58c35ae72b35beccc44c52ba2e449ec7d25961bd1e3f256562d \
+        /tmp/umdk-urma.tar.gz | sha256sum -c - && \
     mkdir /tmp/umdk-urma && \
     tar -xzf /tmp/umdk-urma.tar.gz -C /tmp/umdk-urma && \
     apt-get update && \
