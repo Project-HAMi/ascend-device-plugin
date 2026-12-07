@@ -75,7 +75,16 @@ kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-pl
 
 #### Ascend 950DT 插件镜像
 
-使用 UB 的 950DT 节点可在[准备构建产物](../README_cn.md)后，构建带 UMDK 用户态库和 provider 的 ARM64 插件镜像。
+在仓库根目录准备插件镜像所需的 ARM64 `libvnpu.so` 和 `ld.so.preload`。
+
+```bash
+git submodule update --init --recursive
+make -C libvnpu build-in-docker PLATFORM=linux/arm64 OUT_DIR=../lib/hami-vnpu-core
+test -s lib/hami-vnpu-core/libvnpu.so &&
+  printf '%s\n' '/hami-vnpu-core/libvnpu.so' > lib/hami-vnpu-core/ld.so.preload
+```
+
+准备好上述文件后，为使用 UB 的 950DT 节点构建带 UMDK 用户态库和 provider 的 ARM64 插件镜像。
 
 ```bash
 docker buildx build --platform linux/arm64 --target runtime-950dt \
@@ -83,11 +92,17 @@ docker buildx build --platform linux/arm64 --target runtime-950dt \
   --tag registry.example.com/hami/ascend-device-plugin:950dt --push .
 ```
 
-将 DaemonSet 的插件镜像或 Helm 的 `image.repository` 和 `image.tag` 指向构建产物。混合节点集群需通过 `nodeSelector` 将此 DaemonSet 限定在 ARM64 950DT 节点。保留原有宿主机驱动挂载，并留空 `ASCEND_VISIBLE_DEVICES`。宿主机驱动需兼容镜像内的 UMDK 软件包。
+将 DaemonSet 的插件镜像或 Helm 的 `image.repository` 和 `image.tag` 指向构建产物。保留原有宿主机驱动挂载，且不设置 `ASCEND_VISIBLE_DEVICES`。宿主机驱动需兼容镜像内的 UMDK 软件包。
+
+在混合集群中，保留现有 DaemonSet 服务其他 Ascend 节点，为 ARM64 950DT 节点单独部署一个 DaemonSet。两个 `nodeSelector` 都保留 `ascend: "on"`，并添加互不重叠的型号标签，例如 `ascend-model: other` 和 `ascend-model: 950dt`。等待 950DT 节点上的旧插件 Pod 退出后，再部署新的 DaemonSet。如果复制 YAML，修改新 DaemonSet 的 `metadata.name`，并将 Pod 选择器和 Pod 模板标签里的 `app.kubernetes.io/component` 都改成同一个新值。
+
+在同一命名空间部署第二个 Helm release 时，为其设置独立的 `daemonSet.name`、`rbac.name` 和 `serviceAccount.name`。将这个 release 的 `runtimeClass.create`、`config.create` 和 `nodeConfigMap.create` 设为 `false`，并引用现有的 RuntimeClass 和 ConfigMap。
 
 #### 可选的 Ascend Docker Runtime 挂载
 
 在本地的 `ascend-device-plugin.yaml` 中，将 `spec.template.spec.runtimeClassName` 设为 `ascend`，并在 `device-plugin` 容器的 `env` 中设置 `ASCEND_VISIBLE_DEVICES`，值为目标节点的 NPU 编号，例如 `0-7`。从 `volumeMounts` 和 `volumes` 中都移除 `hiai-driver` 和 `host-sbin`，然后应用修改后的 YAML。950DT 节点需保持 Ascend Docker Runtime 的 UB 挂载开启。
+
+部署后在 `device-plugin` 容器内运行 `npu-smi info`，必要时使用绝对路径，例如 `/usr/local/Ascend/driver/tools/npu-smi info`。如果运行时没有挂载该命令，添加一个类型为 `File` 的 `hostPath` 指向宿主机上的可执行文件，并通过只读的 `volumeMount` 挂载到容器内的 `/usr/local/bin/npu-smi`。如果 Pod 启动失败，先在日志中检查是否出现 `npu-smi not found`。
 
 ## 使用
 

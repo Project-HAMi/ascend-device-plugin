@@ -75,7 +75,16 @@ kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-pl
 
 #### Ascend 950DT device plugin image
 
-On 950DT nodes using UB, build the ARM64 plugin image with UMDK user-space libraries and providers after [preparing the build assets](../README.md#compile).
+From the repository root, stage the ARM64 `libvnpu.so` and `ld.so.preload` required by the plugin image.
+
+```bash
+git submodule update --init --recursive
+make -C libvnpu build-in-docker PLATFORM=linux/arm64 OUT_DIR=../lib/hami-vnpu-core
+test -s lib/hami-vnpu-core/libvnpu.so &&
+  printf '%s\n' '/hami-vnpu-core/libvnpu.so' > lib/hami-vnpu-core/ld.so.preload
+```
+
+With those files in place, build the ARM64 plugin image with UMDK user-space libraries and providers for 950DT nodes using UB.
 
 ```bash
 docker buildx build --platform linux/arm64 --target runtime-950dt \
@@ -83,11 +92,17 @@ docker buildx build --platform linux/arm64 --target runtime-950dt \
   --tag registry.example.com/hami/ascend-device-plugin:950dt --push .
 ```
 
-Use the resulting image in the DaemonSet, or set Helm `image.repository` and `image.tag` to the resulting image. In a mixed cluster, restrict this DaemonSet to ARM64 950DT nodes with `nodeSelector`. Keep the existing host driver mounts and leave `ASCEND_VISIBLE_DEVICES` unset. Use a host driver compatible with the image's UMDK package.
+Use the resulting image in the DaemonSet, or set Helm `image.repository` and `image.tag` to the resulting image. Keep the existing host driver mounts and leave `ASCEND_VISIBLE_DEVICES` unset. Use a host driver compatible with the image's UMDK package.
+
+In a mixed cluster, keep the existing DaemonSet on the other Ascend nodes and deploy a separate DaemonSet to ARM64 950DT nodes. Keep `ascend: "on"` in both node selectors and add disjoint model labels, such as `ascend-model: other` and `ascend-model: 950dt`. Before deploying the 950DT DaemonSet, wait for the old plugin Pods on those nodes to terminate. If copying the manifest, change the new DaemonSet's `metadata.name` and the `app.kubernetes.io/component` value in both its Pod selector and its Pod template labels.
+
+For a second Helm release in the same namespace, set distinct `daemonSet.name`, `rbac.name`, and `serviceAccount.name`. Set `runtimeClass.create`, `config.create`, and `nodeConfigMap.create` to `false` in that release and reference the existing RuntimeClass and ConfigMaps.
 
 #### Optional Ascend Docker Runtime mounts
 
 In a local copy of `ascend-device-plugin.yaml`, set `spec.template.spec.runtimeClassName` to `ascend` and add `ASCEND_VISIBLE_DEVICES` to the `device-plugin` container's `env`. Use the target nodes' NPU IDs, such as `0-7`. Remove `hiai-driver` and `host-sbin` from both `volumeMounts` and `volumes`, then apply the edited manifest. On 950DT, keep Ascend Docker Runtime's UB mounts enabled.
+
+After deployment, run `npu-smi info` inside the `device-plugin` container. Use the absolute path if needed, such as `/usr/local/Ascend/driver/tools/npu-smi info`. If the runtime does not mount the executable, add a `hostPath` volume of type `File` pointing to the host binary, with a read-only `volumeMount` at `/usr/local/bin/npu-smi` in the container. If the Pod fails to start, check its logs for `npu-smi not found`.
 
 ## Usage
 
