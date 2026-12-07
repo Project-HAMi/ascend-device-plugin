@@ -214,7 +214,8 @@ func (ps *PluginServer) Start() error {
 		return err
 	}
 	if err := ps.enableNodeDeviceShare(); err != nil {
-		return err
+		// When the sharing mode fails to be enabled, only logging is performed and does not affect device-plugin startup.
+		klog.Errorf("Failed to enable node device share: %v", err)
 	}
 	// The device set below is what the first ListAndWatch response publishes.
 	// Taken after device-share so that chips withheld for a running workload
@@ -344,7 +345,8 @@ func (ps *PluginServer) apiDevices() []*v1beta1.Device {
 	pending := ps.pendingShareChips()
 	for _, dev := range devs {
 		if pending[chipKey{Card: dev.CardID, Chip: dev.DeviceID}] {
-			continue
+			// Devices in a "pending" state only generate logs;
+			klog.Errorf("skip device %s, pending device-share", dev.UUID)
 		}
 		health := v1beta1.Unhealthy
 		if dev.Health {
