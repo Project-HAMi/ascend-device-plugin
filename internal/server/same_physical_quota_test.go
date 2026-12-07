@@ -98,8 +98,8 @@ func TestSamePhysicalCardKeepsPerContainerQuota(t *testing.T) {
 	backend.PatchAnnotations(pod, &ann, allocated)
 	t.Logf("scheduler runtime annotation: %s", ann[ps.allocAnno])
 	pod.Annotations = ann
-	node.ObjectMeta.ResourceVersion = ""
-	pod.ObjectMeta.ResourceVersion = ""
+	node.ResourceVersion = ""
+	pod.ResourceVersion = ""
 	requests := make([]*v1beta1.ContainerAllocateRequest, len(desired))
 	for i, want := range desired {
 		requests[i] = &v1beta1.ContainerAllocateRequest{DevicesIds: []string{want.slot}}
