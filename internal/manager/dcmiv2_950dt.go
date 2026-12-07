@@ -20,6 +20,8 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
+	"strings"
 
 	"ascend-common/devmanager/common"
 
@@ -101,9 +103,15 @@ func isAscend950DT(info common.ChipInfo) bool {
 	return info.Type == "Ascend" && info.Name == ascend950DTName
 }
 
+// formatDDIE renders the five DDIE words the same way npu-exporter GetDieID
+// fills the vdie_id label: uppercase hexadecimal groups joined by dashes,
+// with no die-type prefix.
 func formatDDIE(values [ascend950DTDieIDCount]uint32) string {
-	return fmt.Sprintf("DDIE-%08x-%08x-%08x-%08x-%08x",
-		values[0], values[1], values[2], values[3], values[4])
+	parts := make([]string, len(values))
+	for i, value := range values {
+		parts[i] = fmt.Sprintf("%08s", strconv.FormatUint(uint64(value), 16))
+	}
+	return strings.ToUpper(strings.Join(parts, "-"))
 }
 
 // readDeviceInfo validates the full mapping before any device can be exposed
