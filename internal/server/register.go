@@ -278,10 +278,6 @@ func (ps *PluginServer) registerHAMi() error {
 		annos[VNPUNodeENPUAnnotation] = "false"
 	}
 
-	node, err := util.GetNode(ps.nodeName)
-	if err != nil {
-		return fmt.Errorf("get node %s error: %w", ps.nodeName, err)
-	}
 	metadata := map[string]any{"annotations": annos}
 	if len(ps.topologyLabels) > 0 {
 		metadata["labels"] = ps.topologyLabels
