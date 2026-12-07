@@ -113,9 +113,16 @@ func config950DT(mode, templates string, memoryCapacity int, aiCore int) string 
 
 func TestFormatDDIEIsStableAndCanonical(t *testing.T) {
 	got := formatDDIE([ascend950DTDieIDCount]uint32{0x7777777b, 0x20660000, 0xcf0a2f1a, 0xe1d4d90a, 0x7e0b6a43})
-	want := "DDIE-7777777b-20660000-cf0a2f1a-e1d4d90a-7e0b6a43"
+	want := "7777777B-20660000-CF0A2F1A-E1D4D90A-7E0B6A43"
 	if got != want {
 		t.Fatalf("formatDDIE() = %q, want %q", got, want)
+	}
+
+	// GetDieID uses %08s, which zero-pads a short word to eight characters.
+	short := formatDDIE([ascend950DTDieIDCount]uint32{0xb, 0, 0, 0, 0})
+	wantShort := "0000000B-00000000-00000000-00000000-00000000"
+	if short != wantShort {
+		t.Fatalf("formatDDIE(short) = %q, want %q", short, wantShort)
 	}
 }
 
