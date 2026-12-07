@@ -78,6 +78,27 @@ func TestRegisterHAMiENPUNodeAnnotation(t *testing.T) {
 	}
 }
 
+func TestSupportsTopologyLabels(t *testing.T) {
+	for _, tc := range []struct {
+		commonWord string
+		want       bool
+	}{
+		{commonWord: "Ascend910C", want: true},
+		{commonWord: api.Ascend910A5, want: true},
+		{commonWord: api.Ascend910A3, want: false},
+		{commonWord: "Ascend910B4", want: false},
+	} {
+		t.Run(tc.commonWord, func(t *testing.T) {
+			ps := &PluginServer{mgr: &FakeManager{
+				CommonWordFunc: func() string { return tc.commonWord },
+			}}
+			if got := ps.supportsTopologyLabels(); got != tc.want {
+				t.Errorf("supportsTopologyLabels() = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestRegisterHAMiCachesTopologyLabelsAndRemovesStaleValues(t *testing.T) {
 	tests := []struct {
 		name        string

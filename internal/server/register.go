@@ -129,7 +129,7 @@ func (ps *PluginServer) loadTopologyLabels() {
 
 func (ps *PluginServer) supportsTopologyLabels() bool {
 	switch ps.mgr.CommonWord() {
-	case api.Ascend910A3, api.Ascend910A5:
+	case "Ascend910C", api.Ascend910A5:
 		return true
 	default:
 		return managerIsFullCardOnly(ps.mgr)
