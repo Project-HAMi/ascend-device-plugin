@@ -51,6 +51,11 @@
                         "type": "string"
                     }
                 },
+                "ascendVisibleDevices": {
+                    "type": [
+                        "string"
+                    ]
+                },
                 "name": {
                     "type": "string"
                 }

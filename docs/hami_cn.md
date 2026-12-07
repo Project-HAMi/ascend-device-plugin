@@ -9,12 +9,12 @@
 部署 [ascend-docker-runtime](https://gitcode.com/Ascend/mind-cluster/tree/master/component/ascend-docker-runtime)
 
 - Ascend 驱动版本：≥ 25.5
-- **`npu-smi` 必须在宿主机上可访问**，按以下顺序查找：
-  1. `/usr/local/Ascend/driver/tools/npu-smi`（由已有的 driver hostPath 挂载提供）
-  2. `/usr/local/sbin/npu-smi` (默认挂载路径)
+- **DP 容器内必须能访问 `npu-smi`**，按以下顺序查找：
+  1. `/usr/local/Ascend/driver/tools/npu-smi`
+  2. `/usr/local/sbin/npu-smi`
   3. `/usr/local/bin/npu-smi`
 
-  若宿主机的 `npu-smi` 在 `/usr/local/bin/npu-smi`，需要在 `ascend-device-plugin.yaml` 中为其增加 hostPath 挂载。
+  手动挂载驱动时，如果宿主机的 `npu-smi` 安装在 `/usr/local/bin/npu-smi`，请为该路径添加 `hostPath`。
 
 - **HAMi 版本**：
   - 基于模板的硬切分 (vNPU) 最低版本：≥ 2.7.0
@@ -25,7 +25,7 @@
 
   HAMi v2.9.0 把 `hami-scheduler-device` ConfigMap 中的 Ascend 芯片列表从 `vnpus` 挪到了 `vnpus.configs`。插件两种格式都能读，回退到旧格式时会打一条告警日志，因此可以先于 HAMi 升级。
 
-**注意：** `hami-vnpu-core` 软切分目前仅支持 ARM 平台；基于模板的硬切分没有此限制。
+**注意：** CI 分别编译 Linux AMD64 和 ARM64 的 `hami-vnpu-core` 动态库，插件镜像使用对应架构的产物。ENPU 运行时产物仍仅支持 ARM64。
 
 ## 部署
 
@@ -72,6 +72,58 @@ kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-pl
 ```bash
 kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-plugin/main/ascend-device-plugin.yaml
 ```
+
+#### Ascend 950DT 插件镜像
+
+在仓库根目录准备插件镜像所需的 ARM64 `libvnpu.so` 和 `ld.so.preload`。
+
+```bash
+git submodule update --init --recursive
+make -C libvnpu build-in-docker PLATFORM=linux/arm64 OUT_DIR=../lib/hami-vnpu-core
+test -s lib/hami-vnpu-core/libvnpu.so &&
+  printf '%s\n' '/hami-vnpu-core/libvnpu.so' > lib/hami-vnpu-core/ld.so.preload
+```
+
+准备好上述文件后，为使用 UB 的 950DT 节点构建带 UMDK 用户态库和 provider 的 ARM64 插件镜像。
+
+```bash
+docker buildx build --platform linux/arm64 --target runtime-950dt \
+  --build-arg BASE_IMAGE=ubuntu:24.04 \
+  --tag registry.example.com/hami/ascend-device-plugin:950dt --push .
+```
+
+将 DaemonSet 的插件镜像或 Helm 的 `image.repository` 和 `image.tag` 指向构建产物。保留原有宿主机驱动挂载，且不设置 `ASCEND_VISIBLE_DEVICES`。宿主机驱动需兼容镜像内的 UMDK 软件包。
+
+部署前，确认插件引用的设备 ConfigMap 在 `device-config.yaml` 中包含 `chipName` 为 `Ascend950DT` 的整卡条目。缺少时将其添加到 `vnpus.configs` 或现有的旧版 `vnpus` 列表。以下示例对应 96 GiB HBM 和 32 个 AI Core。`memoryCapacity`（MiB）和 `aiCore` 必须与 DCMI 上报值一致，`memoryAllocatable` 必须大于零且不超过容量。
+
+```yaml
+- chipName: Ascend950DT
+  commonWord: Ascend950DT
+  resourceName: huawei.com/Ascend950DT
+  memoryAllocatable: 98304
+  memoryCapacity: 98304
+  aiCore: 32
+  templates: []
+```
+
+950DT 每张物理卡只提供一个整卡设备。在 `hami-device-node-config` 的 `node-config.yaml` 中，为 `nodes` 列表里的每个 950DT 节点设置 `hamiVnpuMode: template` 和 `vDeviceCount: 1`。节点模式会覆盖共享配置中的 `hami-core` 或 `enpu` 默认值。
+
+在混合集群中，先给两组节点打标签，再修改 DaemonSet 的 `nodeSelector`。保留已有的 `ascend=on`，将示例节点名换成实际名称，并对每个 950DT 和其他 Ascend 节点执行对应命令。
+
+```bash
+kubectl label node worker-950dt-01 ascend-model=950dt
+kubectl label node worker-910b-01 ascend-model=other
+```
+
+两个选择器都保留 `ascend: "on"`。给现有 DaemonSet 添加 `ascend-model: other`，等待它在 950DT 节点上的插件 Pod 退出，再部署选择 `ascend-model: 950dt` 的新 DaemonSet。如果复制 YAML，修改新 DaemonSet 的 `metadata.name`，并将 Pod 选择器和 Pod 模板标签里的 `app.kubernetes.io/component` 都改成同一个新值。
+
+在同一命名空间部署第二个 Helm release 时，为其设置独立的 `daemonSet.name`、`rbac.name` 和 `serviceAccount.name`。将 `runtimeClass.create`、`config.create` 和 `nodeConfigMap.create` 设为 `false`，以复用现有的 RuntimeClass 和 ConfigMap。部署前在共用的 ConfigMap 中补齐上述 950DT 配置。
+
+#### 可选的 Ascend Docker Runtime 挂载
+
+在本地的 `ascend-device-plugin.yaml` 中，将 `spec.template.spec.runtimeClassName` 设为 `ascend`，并在 `device-plugin` 容器的 `env` 中设置 `ASCEND_VISIBLE_DEVICES`，值为目标节点的 NPU 编号，例如 `0-7`。从 `volumeMounts` 和 `volumes` 中都移除 `hiai-driver` 和 `host-sbin`，然后应用修改后的 YAML。950DT 节点需保持 Ascend Docker Runtime 的 UB 挂载开启。
+
+部署后在 `device-plugin` 容器内运行 `npu-smi info`，必要时使用绝对路径，例如 `/usr/local/Ascend/driver/tools/npu-smi info`。如果运行时没有挂载该命令，添加一个类型为 `File` 的 `hostPath` 指向宿主机上的可执行文件，并通过只读的 `volumeMount` 挂载到容器内的 `/usr/local/bin/npu-smi`。如果 Pod 启动失败，先在日志中检查是否出现 `npu-smi not found`。
 
 ## 使用
 
@@ -146,7 +198,14 @@ metadata:
 
 应同时部署更新后的插件及其锁定的 hami-vnpu-core `9f7be4c` 运行库。旧运行库不提供本次逐卡独立记账语义。运行库会拒绝 `NPU_MEM_QUOTA`、`NPU_PRIORITY` 和 `NPU_FIXED_SHARE_RATIO`。替换节点运行库前先停止 hami-core 业务。升级或切换策略时，使用新进程及新的容器级本地 SHM 文件；共享同一本地 SHM 域的进程必须使用相同策略、配额和 PID 命名空间。Spatial 绕过时间调度，同时保留共享 HBM 记账和进程清理。
 
-CI 直接使用锁定子模块中的官方 CANN 8.5.2 Dockerfile 编译 core。本地复用相同构建方式：`make -C libvnpu build-in-docker PLATFORM=linux/arm64 OUT_DIR=../artifacts`，产物 `libvnpu.so`、`build-info.json` 和 `SHA256SUMS` 导出到 `artifacts/`。
+CI 使用锁定子模块中的官方 CANN 8.5.2 Dockerfile 编译 core。本地构建验证时，先选择目标节点架构，再为 core 导出的动态库、构建信息和校验清单补齐 preload 文件：
+
+```bash
+arch=amd64  # ARM 节点改为 arm64。
+make -C libvnpu build-in-docker PLATFORM="linux/${arch}" OUT_DIR=../artifacts
+printf '%s\n' '/hami-vnpu-core/libvnpu.so' > artifacts/ld.so.preload
+(cd artifacts && shasum -a 256 -c SHA256SUMS)
+```
 
 多卡分配要求每张卡的显存和算力配额分别相同，不同配额会被拒绝。`NPU_MEMORY_LIMIT_MB` 和 `NPU_COMPUTE_LIMIT` 都对每张卡独立生效。上例申请 4 张卡，每张卡 20 GiB 显存、50% 算力，插件注入 `NPU_MEMORY_LIMIT_MB=20480` 和 `NPU_COMPUTE_LIMIT=50`。`-memory` 应填写 `"20480"`，不要填写 `"81920"`。
 

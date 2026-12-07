@@ -20,8 +20,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -102,11 +104,11 @@ func (ps *PluginServer) watchAndRegister() {
 // so that a change in device count or in per-device health can be detected.
 func (ps *PluginServer) deviceFingerprint() string {
 	var sb strings.Builder
-	pending := ps.pendingShareChips()
+	pending := ps.pendingShareDevices()
 	for _, dev := range ps.mgr.GetDevices() {
 		// A chip waiting for device-share is not published at all, so it has
 		// to change the fingerprint the moment it is withheld or restored.
-		if pending[chipKey{Card: dev.CardID, Chip: dev.DeviceID}] {
+		if pending.contains(dev) {
 			continue
 		}
 		sb.WriteString(dev.UUID)
@@ -173,13 +175,22 @@ func (ps *PluginServer) registerHAMi() error {
 	}
 	devs := ps.mgr.GetDevices()
 	apiDevices := make([]*device.DeviceInfo, 0, len(devs))
-	pending := ps.pendingShareChips()
+	pending := ps.pendingShareDevices()
+	withdrawAll := len(pending.hardFailedUUIDs) > 0
+	if withdrawAll {
+		for _, dev := range devs {
+			if !pending.contains(dev) {
+				withdrawAll = false
+				break
+			}
+		}
+	}
 	// hami currently believes that the index starts from 0 and is continuous,
 	// so Index counts the devices actually reported, while the position in
 	// devs stays the physical index getDeviceNetworkID needs.
 	index := 0
 	for i, dev := range devs {
-		if pending[chipKey{Card: dev.CardID, Chip: dev.DeviceID}] {
+		if !withdrawAll && pending.contains(dev) {
 			continue
 		}
 		softSlice := ps.mgr.IsHamiVnpuCore() || managerUsesENPU(ps.mgr)
@@ -198,6 +209,10 @@ func (ps *PluginServer) registerHAMi() error {
 			Numa:    0,
 			Health:  dev.Health,
 		}
+		if withdrawAll {
+			device.Count = 0
+			device.Health = false
+		}
 		if managerUsesENPU(ps.mgr) && !ps.mgr.IsHamiVnpuCore() {
 			device.Mode = VNPUModeENPU
 		}
@@ -212,6 +227,33 @@ func (ps *PluginServer) registerHAMi() error {
 		}
 		apiDevices = append(apiDevices, device)
 		index++
+	}
+
+	node, err := util.GetNode(ps.nodeName)
+	if err != nil {
+		return fmt.Errorf("get node %s error: %w", ps.nodeName, err)
+	}
+	if withdrawAll {
+		if previous, err := device.UnMarshalNodeDevices(node.Annotations[ps.registerAnno]); err == nil {
+			withdrawn := previous[:0]
+			for _, dev := range previous {
+				if dev == nil || dev.ID == "" {
+					continue
+				}
+				dev.Index = uint(len(withdrawn))
+				dev.Count = 0
+				dev.Health = false
+				withdrawn = append(withdrawn, dev)
+			}
+			if len(withdrawn) > 0 {
+				apiDevices = withdrawn
+			}
+		}
+		if len(apiDevices) == 0 {
+			for _, uuid := range slices.Sorted(maps.Keys(pending.hardFailedUUIDs)) {
+				apiDevices = append(apiDevices, &device.DeviceInfo{Index: uint(len(apiDevices)), ID: uuid, Type: ps.mgr.CommonWord()})
+			}
+		}
 	}
 
 	data, err := json.Marshal(apiDevices)

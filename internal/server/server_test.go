@@ -19,12 +19,14 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/grpclog"
 	v1 "k8s.io/api/core/v1"
@@ -433,6 +435,197 @@ func TestAllocate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func setupPendingShareAllocate(t *testing.T) (*PluginServer, *v1.Pod, *v1beta1.AllocateRequest) {
+	t.Helper()
+	const nodeName = "test-node"
+	const uuid = "uuid1"
+	const toAllocate = "hami.io/Ascend910-devices-to-allocate"
+	const allocated = "huawei.com/Ascend910"
+	ctx := context.Background()
+	t.Cleanup(setupInRequestDevices(testCommonWord))
+	node, pod, cleanup := setupAllocateEnv(nodeName, "test-pod", "default", 1, map[string]string{
+		toAllocate: device.EncodePodSingleDevice(device.PodSingleDevice{
+			{cd(uuid, testCommonWord, 1024, 4)},
+		}),
+		allocated:                    `[{"UUID":"uuid1","Temp":"vir01"}]`,
+		util.BindTimeAnnotations:     time.Now().Format(time.RFC3339),
+		util.DeviceBindPhase:         util.DeviceBindAllocating,
+		util.AssignedNodeAnnotations: nodeName,
+	})
+	t.Cleanup(cleanup)
+	pod.Status.Phase = v1.PodPending
+	if _, err := client.KubeClient.CoreV1().Pods(pod.Namespace).UpdateStatus(ctx, pod, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	node.Annotations[nodelock.NodeLockKey] = nodelock.GenerateNodeLockKeyByPod(pod)
+	if _, err := client.KubeClient.CoreV1().Nodes().Update(ctx, node, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	ps := &PluginServer{
+		commonWord:        testCommonWord,
+		nodeName:          nodeName,
+		toAllocDeviceAnno: toAllocate,
+		allocAnno:         allocated,
+		mgr: &FakeManager{GetDeviceByUUIDFunc: func(uuid string) *manager.Device {
+			return &manager.Device{UUID: uuid, PhyID: 3}
+		}},
+		pendingDeviceShare: []shareTarget{{uuid: uuid, hardFailure: true}},
+	}
+	request := &v1beta1.AllocateRequest{ContainerRequests: []*v1beta1.ContainerAllocateRequest{
+		{DevicesIds: []string{uuid + "-0"}},
+	}}
+	return ps, pod, request
+}
+
+type pendingShareWaitContext struct {
+	context.Context
+	started chan struct{}
+}
+
+func (ctx pendingShareWaitContext) Deadline() (time.Time, bool) {
+	select {
+	case ctx.started <- struct{}{}:
+	default:
+	}
+	return ctx.Context.Deadline()
+}
+
+type pendingShareAllocateResult struct {
+	response *v1beta1.AllocateResponse
+	err      error
+}
+
+func startPendingShareAllocate(t *testing.T, ps *PluginServer, request *v1beta1.AllocateRequest) (context.CancelFunc, <-chan pendingShareAllocateResult) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	waitContext := pendingShareWaitContext{Context: ctx, started: make(chan struct{}, 1)}
+	result := make(chan pendingShareAllocateResult, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		response, err := ps.Allocate(waitContext, request)
+		result <- pendingShareAllocateResult{response: response, err: err}
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	select {
+	case <-waitContext.started:
+	case got := <-result:
+		t.Fatalf("Allocate returned before waiting for device-share: %v", got.err)
+	case <-ctx.Done():
+		t.Fatalf("Allocate did not reach the device-share wait: %v", ctx.Err())
+	}
+	return cancel, result
+}
+
+func assertPendingShareBinding(t *testing.T, ps *PluginServer, pod *v1.Pod, wantPhase string, wantLocked bool) {
+	t.Helper()
+	ctx := context.Background()
+	current, err := client.KubeClient.CoreV1().Pods(pod.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Annotations[util.DeviceBindPhase] != wantPhase {
+		t.Fatalf("bind phase = %q, want %q", current.Annotations[util.DeviceBindPhase], wantPhase)
+	}
+	if wantPhase != util.DeviceBindSuccess && current.Annotations[ps.toAllocDeviceAnno] != pod.Annotations[ps.toAllocDeviceAnno] {
+		t.Fatal("allocation annotation changed before allocation succeeded")
+	}
+	node, err := client.KubeClient.CoreV1().Nodes().Get(ctx, ps.nodeName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, locked := node.Annotations[nodelock.NodeLockKey]
+	if wantLocked != locked || locked && !strings.HasSuffix(lock, ","+pod.Namespace+","+pod.Name) {
+		t.Fatalf("node lock = %q, want locked = %v for %s/%s", lock, wantLocked, pod.Namespace, pod.Name)
+	}
+}
+
+func TestAllocatePendingDeviceShare(t *testing.T) {
+	t.Run("RecoversWithoutReleasingLock", func(t *testing.T) {
+		ps, pod, request := setupPendingShareAllocate(t)
+		withFakeNpuSmi(t, func(...string) ([]byte, error) { return nil, nil })
+		_, result := startPendingShareAllocate(t, ps, request)
+		assertPendingShareBinding(t, ps, pod, util.DeviceBindAllocating, true)
+		otherPod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "other-pod", Namespace: pod.Namespace}}
+		if err := nodelock.LockNode(ps.nodeName, NodeLockAscend, otherPod); err == nil {
+			t.Fatal("another pod acquired the node lock during device-share recovery")
+		}
+		ps.retryPendingDeviceShare()
+		got := <-result
+		if got.err != nil {
+			t.Fatalf("Allocate failed after device-share recovered: %v", got.err)
+		}
+		if got.response == nil || len(got.response.ContainerResponses) != 1 || got.response.ContainerResponses[0].Envs["ASCEND_VISIBLE_DEVICES"] != "3" {
+			t.Fatalf("unexpected allocation response: %v", got.response)
+		}
+		assertPendingShareBinding(t, ps, pod, util.DeviceBindSuccess, false)
+	})
+	t.Run("TimeoutReleasesLock", func(t *testing.T) {
+		ps, pod, request := setupPendingShareAllocate(t)
+		originalTimeout := deviceShareAllocateTimeout
+		deviceShareAllocateTimeout = 10 * time.Millisecond
+		t.Cleanup(func() { deviceShareAllocateTimeout = originalTimeout })
+		if _, err := ps.Allocate(context.Background(), request); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Allocate error = %v, want deadline exceeded", err)
+		}
+		assertPendingShareBinding(t, ps, pod, util.DeviceBindFailed, false)
+	})
+	t.Run("CancellationPreservesBinding", func(t *testing.T) {
+		ps, pod, request := setupPendingShareAllocate(t)
+		cancel, result := startPendingShareAllocate(t, ps, request)
+		cancel()
+		if got := <-result; !errors.Is(got.err, context.Canceled) {
+			t.Fatalf("Allocate error = %v, want canceled", got.err)
+		}
+		assertPendingShareBinding(t, ps, pod, util.DeviceBindAllocating, true)
+	})
+	t.Run("LostLockPreservesBinding", func(t *testing.T) {
+		ps, pod, request := setupPendingShareAllocate(t)
+		_, result := startPendingShareAllocate(t, ps, request)
+		if err := nodelock.ReleaseNodeLock(ps.nodeName, NodeLockAscend, pod, false); err != nil {
+			t.Fatal(err)
+		}
+		ps.setPendingDeviceShare(nil)
+		if got := <-result; got.err == nil || !strings.Contains(got.err.Error(), "node lock is missing") {
+			t.Fatalf("Allocate error = %v, want missing node lock", got.err)
+		}
+		assertPendingShareBinding(t, ps, pod, util.DeviceBindAllocating, false)
+	})
+	t.Run("ChangedOwnerPreservesBindings", func(t *testing.T) {
+		ps, pod, request := setupPendingShareAllocate(t)
+		_, result := startPendingShareAllocate(t, ps, request)
+		ctx := context.Background()
+		otherPod := pod.DeepCopy()
+		otherPod.Name = "other-pod"
+		if _, err := client.KubeClient.CoreV1().Pods(pod.Namespace).Create(ctx, otherPod, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		node, err := client.KubeClient.CoreV1().Nodes().Get(ctx, ps.nodeName, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		node.Annotations[nodelock.NodeLockKey] = nodelock.GenerateNodeLockKeyByPod(otherPod)
+		if _, err := client.KubeClient.CoreV1().Nodes().Update(ctx, node, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		ps.setPendingDeviceShare(nil)
+		if got := <-result; got.err == nil || !strings.Contains(got.err.Error(), "allocation binding changed") {
+			t.Fatalf("Allocate error = %v, want binding changed", got.err)
+		}
+		assertPendingShareBinding(t, ps, otherPod, util.DeviceBindAllocating, true)
+		current, err := client.KubeClient.CoreV1().Pods(pod.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if current.Annotations[util.DeviceBindPhase] != util.DeviceBindAllocating || current.Annotations[ps.toAllocDeviceAnno] != pod.Annotations[ps.toAllocDeviceAnno] {
+			t.Fatal("the original pod's binding changed after it lost the node lock")
+		}
+	})
 }
 
 // ============================================================================

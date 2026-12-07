@@ -1,3 +1,5 @@
+{{- $visibleDevices := trim (default "" .Values.daemonSet.ascendVisibleDevices) }}
+{{- $runtimeMounts := and $visibleDevices (ne $visibleDevices "void") }}
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -20,6 +22,9 @@ spec:
     spec:
       priorityClassName: system-node-critical
       serviceAccountName: {{ include "ascend-device-plugin.serviceAccountName" . }}
+      {{- if $runtimeMounts }}
+      runtimeClassName: {{ .Values.runtimeClass.name | quote }}
+      {{- end }}
       containers:
         - image: {{ include "ascend-device-plugin.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
@@ -43,12 +48,14 @@ spec:
               mountPath: /var/lib/kubelet/device-plugins
             - name: pod-resource
               mountPath: /var/lib/kubelet/pod-resources
+            {{- if not $runtimeMounts }}
             - name: hiai-driver
               mountPath: /usr/local/Ascend/driver
               readOnly: true
             - name: host-sbin
               mountPath: /usr/local/sbin
               readOnly: true
+            {{- end }}
             - name: log-path
               mountPath: /var/log/mindx-dl/devicePlugin
             - name: tmp
@@ -78,6 +85,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            {{- with $visibleDevices }}
+            - name: ASCEND_VISIBLE_DEVICES
+              value: {{ . | quote }}
+            {{- end }}
             - name: ENPU_RUNTIME_PATH
               value: {{ .Values.enpu.runtimePath | quote }}
             - name: ENPU_MONITOR_PATH
@@ -111,6 +122,7 @@ spec:
         - name: pod-resource
           hostPath:
             path: /var/lib/kubelet/pod-resources
+        {{- if not $runtimeMounts }}
         - name: hiai-driver
           hostPath:
             path: /usr/local/Ascend/driver
@@ -118,6 +130,7 @@ spec:
           hostPath:
             path: /usr/local/sbin
             type: DirectoryOrCreate
+        {{- end }}
         - name: log-path
           hostPath:
             path: /var/log/mindx-dl/devicePlugin
