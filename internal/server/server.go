@@ -411,6 +411,9 @@ func (ps *PluginServer) Allocate(ctx context.Context, reqs *v1beta1.AllocateRequ
 	if err != nil {
 		return nil, fmt.Errorf("decode device annotations: %w", err)
 	}
+	if err := rtInfoLookup.skipAllocatedDevices(podSingleDev); err != nil {
+		return nil, fmt.Errorf("match pending runtime entries: %w", err)
+	}
 
 	// kubelet may call Allocate multiple times for the same pod, each time with
 	// a subset of containers. Use pop semantics to match each request with its
@@ -461,7 +464,8 @@ func (ps *PluginServer) Allocate(ctx context.Context, reqs *v1beta1.AllocateRequ
 
 	responses := v1beta1.AllocateResponse{}
 	for _, allocation := range allocations {
-		resp, err := ps.buildContainerAllocateResponse(pod, allocation.name, allocation.devices, rtInfoLookup)
+		containerInfo := rtInfoLookup.forContainer(allocation.devices)
+		resp, err := ps.buildContainerAllocateResponse(pod, allocation.name, allocation.devices, containerInfo)
 		if err != nil {
 			return nil, fmt.Errorf("build container allocate response: %w", err)
 		}
