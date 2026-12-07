@@ -9,12 +9,12 @@ This guide covers deploying `ascend-device-plugin` for use with the [HAMi](https
 [ascend-docker-runtime](https://gitcode.com/Ascend/mind-cluster/tree/master/component/ascend-docker-runtime)
 
 - **Ascend Driver Version**: ≥ 25.5
-- **`npu-smi` must be reachable on the host**, at one of the following paths (checked in order):
-  1. `/usr/local/Ascend/driver/tools/npu-smi` (from the existing driver hostPath mount)
-  2. `/usr/local/sbin/npu-smi` (mounted by default)
+- **`npu-smi` must be reachable inside the plugin container**, at one of the following paths (checked in order):
+  1. `/usr/local/Ascend/driver/tools/npu-smi`
+  2. `/usr/local/sbin/npu-smi`
   3. `/usr/local/bin/npu-smi`
 
-  If `npu-smi` is located at `/usr/local/bin/npu-smi`, please add the path mount in `ascend-device-plugin.yaml`.
+  With manual driver mounts, add a hostPath for `/usr/local/bin/npu-smi` if the host installs it there.
 
 - **HAMi Version**:
   - ≥ 2.7.0 for template-based hard slicing (vNPU)
@@ -72,6 +72,58 @@ kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-pl
 ```bash
 kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-plugin/main/ascend-device-plugin.yaml
 ```
+
+#### Ascend 950DT device plugin image
+
+From the repository root, stage the ARM64 `libvnpu.so` and `ld.so.preload` required by the plugin image.
+
+```bash
+git submodule update --init --recursive
+make -C libvnpu build-in-docker PLATFORM=linux/arm64 OUT_DIR=../lib/hami-vnpu-core
+test -s lib/hami-vnpu-core/libvnpu.so &&
+  printf '%s\n' '/hami-vnpu-core/libvnpu.so' > lib/hami-vnpu-core/ld.so.preload
+```
+
+With those files in place, build the ARM64 plugin image with UMDK user-space libraries and providers for 950DT nodes using UB.
+
+```bash
+docker buildx build --platform linux/arm64 --target runtime-950dt \
+  --build-arg BASE_IMAGE=ubuntu:24.04 \
+  --tag registry.example.com/hami/ascend-device-plugin:950dt --push .
+```
+
+Use the resulting image in the DaemonSet, or set Helm `image.repository` and `image.tag` to the resulting image. Keep the existing host driver mounts and leave `ASCEND_VISIBLE_DEVICES` unset. Use a host driver compatible with the image's UMDK package.
+
+Before deploying, ensure `device-config.yaml` in the referenced device ConfigMap contains a whole-card entry with the exact `chipName: Ascend950DT`. If it is missing, add the entry under `vnpus.configs` or the existing legacy `vnpus` list. This example is for 96 GiB of HBM and 32 AI cores. Match `memoryCapacity` (MiB) and `aiCore` to what DCMI reports, and set `memoryAllocatable` to a positive value at or below capacity.
+
+```yaml
+- chipName: Ascend950DT
+  commonWord: Ascend950DT
+  resourceName: huawei.com/Ascend950DT
+  memoryAllocatable: 98304
+  memoryCapacity: 98304
+  aiCore: 32
+  templates: []
+```
+
+950DT supports one whole-card device per physical card. In `node-config.yaml` in the `hami-device-node-config` ConfigMap, set `hamiVnpuMode: template` and `vDeviceCount: 1` in each 950DT node's `nodes` entry. The node mode overrides a shared `hami-core` or `enpu` default.
+
+In a mixed cluster, label both node groups before changing either DaemonSet's `nodeSelector`. Keep the existing `ascend=on` label and repeat these commands with the actual names of your 950DT and other Ascend nodes.
+
+```bash
+kubectl label node worker-950dt-01 ascend-model=950dt
+kubectl label node worker-910b-01 ascend-model=other
+```
+
+Keep `ascend: "on"` in both selectors. Set `ascend-model: other` on the existing DaemonSet and wait for its plugin Pods on 950DT nodes to terminate before deploying the new DaemonSet with `ascend-model: 950dt`. If copying the manifest, change the new DaemonSet's `metadata.name` and the `app.kubernetes.io/component` value in both its Pod selector and its Pod template labels.
+
+For a second Helm release in the same namespace, set distinct `daemonSet.name`, `rbac.name`, and `serviceAccount.name`. Set `runtimeClass.create`, `config.create`, and `nodeConfigMap.create` to `false` to reuse the existing RuntimeClass and ConfigMaps. Add the 950DT settings above to the shared ConfigMaps before deploying.
+
+#### Optional Ascend Docker Runtime mounts
+
+In a local copy of `ascend-device-plugin.yaml`, set `spec.template.spec.runtimeClassName` to `ascend` and add `ASCEND_VISIBLE_DEVICES` to the `device-plugin` container's `env`. Use the target nodes' NPU IDs, such as `0-7`. Remove `hiai-driver` and `host-sbin` from both `volumeMounts` and `volumes`, then apply the edited manifest. On 950DT, keep Ascend Docker Runtime's UB mounts enabled.
+
+After deployment, run `npu-smi info` inside the `device-plugin` container. Use the absolute path if needed, such as `/usr/local/Ascend/driver/tools/npu-smi info`. If the runtime does not mount the executable, add a `hostPath` volume of type `File` pointing to the host binary, with a read-only `volumeMount` at `/usr/local/bin/npu-smi` in the container. If the Pod fails to start, check its logs for `npu-smi not found`.
 
 ## Usage
 
