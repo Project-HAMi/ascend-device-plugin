@@ -94,9 +94,30 @@ docker buildx build --platform linux/arm64 --target runtime-950dt \
 
 Use the resulting image in the DaemonSet, or set Helm `image.repository` and `image.tag` to the resulting image. Keep the existing host driver mounts and leave `ASCEND_VISIBLE_DEVICES` unset. Use a host driver compatible with the image's UMDK package.
 
-In a mixed cluster, keep the existing DaemonSet on the other Ascend nodes and deploy a separate DaemonSet to ARM64 950DT nodes. Keep `ascend: "on"` in both node selectors and add disjoint model labels, such as `ascend-model: other` and `ascend-model: 950dt`. Before deploying the 950DT DaemonSet, wait for the old plugin Pods on those nodes to terminate. If copying the manifest, change the new DaemonSet's `metadata.name` and the `app.kubernetes.io/component` value in both its Pod selector and its Pod template labels.
+Before deploying, ensure `device-config.yaml` in the referenced device ConfigMap contains a whole-card entry with the exact `chipName: Ascend950DT`. If it is missing, add the entry under `vnpus.configs` or the existing legacy `vnpus` list. This example is for 96 GiB of HBM and 32 AI cores. Match `memoryCapacity` (MiB) and `aiCore` to what DCMI reports, and set `memoryAllocatable` to a positive value at or below capacity.
 
-For a second Helm release in the same namespace, set distinct `daemonSet.name`, `rbac.name`, and `serviceAccount.name`. Set `runtimeClass.create`, `config.create`, and `nodeConfigMap.create` to `false` in that release and reference the existing RuntimeClass and ConfigMaps.
+```yaml
+- chipName: Ascend950DT
+  commonWord: Ascend950DT
+  resourceName: huawei.com/Ascend950DT
+  memoryAllocatable: 98304
+  memoryCapacity: 98304
+  aiCore: 32
+  templates: []
+```
+
+950DT supports one whole-card device per physical card. In `node-config.yaml` in the `hami-device-node-config` ConfigMap, set `hamiVnpuMode: template` and `vDeviceCount: 1` in each 950DT node's `nodes` entry. The node mode overrides a shared `hami-core` or `enpu` default.
+
+In a mixed cluster, label both node groups before changing either DaemonSet's `nodeSelector`. Keep the existing `ascend=on` label and repeat these commands with the actual names of your 950DT and other Ascend nodes.
+
+```bash
+kubectl label node worker-950dt-01 ascend-model=950dt
+kubectl label node worker-910b-01 ascend-model=other
+```
+
+Keep `ascend: "on"` in both selectors. Set `ascend-model: other` on the existing DaemonSet and wait for its plugin Pods on 950DT nodes to terminate before deploying the new DaemonSet with `ascend-model: 950dt`. If copying the manifest, change the new DaemonSet's `metadata.name` and the `app.kubernetes.io/component` value in both its Pod selector and its Pod template labels.
+
+For a second Helm release in the same namespace, set distinct `daemonSet.name`, `rbac.name`, and `serviceAccount.name`. Set `runtimeClass.create`, `config.create`, and `nodeConfigMap.create` to `false` to reuse the existing RuntimeClass and ConfigMaps. Add the 950DT settings above to the shared ConfigMaps before deploying.
 
 #### Optional Ascend Docker Runtime mounts
 

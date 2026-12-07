@@ -94,9 +94,30 @@ docker buildx build --platform linux/arm64 --target runtime-950dt \
 
 将 DaemonSet 的插件镜像或 Helm 的 `image.repository` 和 `image.tag` 指向构建产物。保留原有宿主机驱动挂载，且不设置 `ASCEND_VISIBLE_DEVICES`。宿主机驱动需兼容镜像内的 UMDK 软件包。
 
-在混合集群中，保留现有 DaemonSet 服务其他 Ascend 节点，为 ARM64 950DT 节点单独部署一个 DaemonSet。两个 `nodeSelector` 都保留 `ascend: "on"`，并添加互不重叠的型号标签，例如 `ascend-model: other` 和 `ascend-model: 950dt`。等待 950DT 节点上的旧插件 Pod 退出后，再部署新的 DaemonSet。如果复制 YAML，修改新 DaemonSet 的 `metadata.name`，并将 Pod 选择器和 Pod 模板标签里的 `app.kubernetes.io/component` 都改成同一个新值。
+部署前，确认插件引用的设备 ConfigMap 在 `device-config.yaml` 中包含 `chipName` 为 `Ascend950DT` 的整卡条目。缺少时将其添加到 `vnpus.configs` 或现有的旧版 `vnpus` 列表。以下示例对应 96 GiB HBM 和 32 个 AI Core。`memoryCapacity`（MiB）和 `aiCore` 必须与 DCMI 上报值一致，`memoryAllocatable` 必须大于零且不超过容量。
 
-在同一命名空间部署第二个 Helm release 时，为其设置独立的 `daemonSet.name`、`rbac.name` 和 `serviceAccount.name`。将这个 release 的 `runtimeClass.create`、`config.create` 和 `nodeConfigMap.create` 设为 `false`，并引用现有的 RuntimeClass 和 ConfigMap。
+```yaml
+- chipName: Ascend950DT
+  commonWord: Ascend950DT
+  resourceName: huawei.com/Ascend950DT
+  memoryAllocatable: 98304
+  memoryCapacity: 98304
+  aiCore: 32
+  templates: []
+```
+
+950DT 每张物理卡只提供一个整卡设备。在 `hami-device-node-config` 的 `node-config.yaml` 中，为 `nodes` 列表里的每个 950DT 节点设置 `hamiVnpuMode: template` 和 `vDeviceCount: 1`。节点模式会覆盖共享配置中的 `hami-core` 或 `enpu` 默认值。
+
+在混合集群中，先给两组节点打标签，再修改 DaemonSet 的 `nodeSelector`。保留已有的 `ascend=on`，将示例节点名换成实际名称，并对每个 950DT 和其他 Ascend 节点执行对应命令。
+
+```bash
+kubectl label node worker-950dt-01 ascend-model=950dt
+kubectl label node worker-910b-01 ascend-model=other
+```
+
+两个选择器都保留 `ascend: "on"`。给现有 DaemonSet 添加 `ascend-model: other`，等待它在 950DT 节点上的插件 Pod 退出，再部署选择 `ascend-model: 950dt` 的新 DaemonSet。如果复制 YAML，修改新 DaemonSet 的 `metadata.name`，并将 Pod 选择器和 Pod 模板标签里的 `app.kubernetes.io/component` 都改成同一个新值。
+
+在同一命名空间部署第二个 Helm release 时，为其设置独立的 `daemonSet.name`、`rbac.name` 和 `serviceAccount.name`。将 `runtimeClass.create`、`config.create` 和 `nodeConfigMap.create` 设为 `false`，以复用现有的 RuntimeClass 和 ConfigMap。部署前在共用的 ConfigMap 中补齐上述 950DT 配置。
 
 #### 可选的 Ascend Docker Runtime 挂载
 
