@@ -121,16 +121,53 @@ func (ps *PluginServer) buildContainerAllocateResponse(pod *v1.Pod, ctrName stri
 	return resp, nil
 }
 
-// popNextContainerDevices finds and erases the first non-empty containerDevices
-// from podSingleDev and returns the corresponding container name.
-// The annotation order is: init containers first, then regular containers.
+// Volcano encodes only regular containers requesting this device. HAMi keeps
+// positional slots, including init containers and empty entries. Use the
+// original allocation: consumed slots in devices-to-allocate are empty too.
+func (ps *PluginServer) compactContainerNames(pod *v1.Pod) []string {
+	allocated := pod.Annotations["hami.io/"+ps.commonWord+"-devices-allocated"]
+	if allocated == "" {
+		return nil
+	}
+	const sep = device.OnePodMultiContainerSplitSymbol
+	slots := strings.Split(strings.TrimSuffix(allocated, sep), sep)
+	if len(slots) >= len(pod.Spec.InitContainers)+len(pod.Spec.Containers) {
+		return nil
+	}
+	for _, slot := range slots {
+		if slot == "" {
+			return nil
+		}
+	}
+	resource := v1.ResourceName(ps.mgr.ResourceName())
+	memoryResource := v1.ResourceName(ps.mgr.ResourceMemoryName())
+	var names []string
+	for i := range pod.Spec.Containers {
+		c := &pod.Spec.Containers[i]
+		_, count := c.Resources.Limits[resource]
+		_, memory := c.Resources.Limits[memoryResource]
+		if count || memory {
+			names = append(names, c.Name)
+		}
+	}
+	if len(names) != len(slots) {
+		return nil
+	}
+	return names
+}
+
+// popNextContainerDevices consumes the first remaining slot without renumbering it.
 func (ps *PluginServer) popNextContainerDevices(pod *v1.Pod, podSingleDev device.PodSingleDevice) (device.ContainerDevices, string, error) {
 	initCount := len(pod.Spec.InitContainers)
 	for i, ctrDevs := range podSingleDev {
 		if len(ctrDevs) > 0 {
-			podSingleDev[i] = device.ContainerDevices{}
 			var ctrName string
-			if i < initCount {
+			if names := ps.compactContainerNames(pod); names != nil {
+				if i >= len(names) {
+					return nil, "", fmt.Errorf("device allocation slot %d exceeds %d requesting containers", i, len(names))
+				}
+				ctrName = names[i]
+			} else if i < initCount {
 				ctrName = pod.Spec.InitContainers[i].Name
 			} else {
 				regularIdx := i - initCount
@@ -138,6 +175,7 @@ func (ps *PluginServer) popNextContainerDevices(pod *v1.Pod, podSingleDev device
 					ctrName = pod.Spec.Containers[regularIdx].Name
 				}
 			}
+			podSingleDev[i] = device.ContainerDevices{}
 			return ctrDevs, ctrName, nil
 		}
 	}
