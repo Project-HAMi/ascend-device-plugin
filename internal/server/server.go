@@ -79,6 +79,7 @@ type PluginServer struct {
 	grpcServer                    *grpc.Server
 	mgr                           manager.Manager
 	socket                        string
+	podResourcesSocket            string
 	stopCh                        chan any
 	healthCh                      chan int32
 	checkIdleVNPUInterval         int
@@ -166,6 +167,7 @@ func NewPluginServer(mgr manager.Manager, nodeName string, checkIdleVNPUInterval
 		toAllocDeviceAnno:             fmt.Sprintf("hami.io/%s-devices-to-allocate", commonWord),
 		mgr:                           mgr,
 		socket:                        path.Join(v1beta1.DevicePluginPath, fmt.Sprintf("%s.sock", commonWord)),
+		podResourcesSocket:            "/var/lib/kubelet/pod-resources/kubelet.sock",
 		stopCh:                        make(chan any),
 		healthCh:                      make(chan int32),
 		checkIdleVNPUInterval:         checkIdleVNPUInterval,
@@ -389,11 +391,17 @@ func (ps *PluginServer) GetPreferredAllocation(context.Context, *v1beta1.Preferr
 
 func (ps *PluginServer) Allocate(ctx context.Context, reqs *v1beta1.AllocateRequest) (*v1beta1.AllocateResponse, error) {
 	klog.V(5).Infof("Allocate: %v", reqs)
+	pod, err := ps.pendingPod(ctx, reqs)
+	if err != nil {
+		return nil, fmt.Errorf("get pending pod error: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	success := false
 	preserveBinding := false
-	var pod *v1.Pod
 	defer func() {
-		if pod == nil || preserveBinding {
+		if preserveBinding {
 			return
 		}
 		if success {
@@ -403,12 +411,6 @@ func (ps *PluginServer) Allocate(ctx context.Context, reqs *v1beta1.AllocateRequ
 		}
 	}()
 
-	var err error
-	pod, err = util.GetPendingPod(ctx, ps.nodeName)
-	if err != nil {
-		klog.Errorf("get pending pod error: %v", err)
-		return nil, fmt.Errorf("get pending pod error: %w", err)
-	}
 	klog.Infof("allocating for pod %s/%s", pod.Namespace, pod.Name)
 
 	rtInfoLookup, err := ps.buildRuntimeInfoLookup(pod)
