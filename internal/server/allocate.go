@@ -140,11 +140,12 @@ func (ps *PluginServer) compactContainerNames(pod *v1.Pod) []string {
 		}
 	}
 	resource := v1.ResourceName(ps.mgr.ResourceName())
+	memoryResource := v1.ResourceName(ps.mgr.ResourceMemoryName())
 	var names []string
 	for i := range pod.Spec.Containers {
 		c := &pod.Spec.Containers[i]
 		_, count := c.Resources.Limits[resource]
-		_, memory := c.Resources.Limits[resource+"-memory"]
+		_, memory := c.Resources.Limits[memoryResource]
 		if count || memory {
 			names = append(names, c.Name)
 		}

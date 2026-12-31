@@ -28,6 +28,7 @@ import (
 type FakeManager struct {
 	CommonWordFunc           func() string
 	ResourceNameFunc         func() string
+	ResourceMemoryNameFunc   func() string
 	VDeviceCountFunc         func() int
 	UpdateDeviceFunc         func() error
 	GetDevicesFunc           func() []*manager.Device
@@ -53,6 +54,13 @@ func (f *FakeManager) CommonWord() string {
 func (f *FakeManager) ResourceName() string {
 	if f.ResourceNameFunc != nil {
 		return f.ResourceNameFunc()
+	}
+	return ""
+}
+
+func (f *FakeManager) ResourceMemoryName() string {
+	if f.ResourceMemoryNameFunc != nil {
+		return f.ResourceMemoryNameFunc()
 	}
 	return ""
 }

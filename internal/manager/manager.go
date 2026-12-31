@@ -61,6 +61,7 @@ type VirtualDevice struct {
 type Manager interface {
 	CommonWord() string
 	ResourceName() string
+	ResourceMemoryName() string
 	VDeviceCount() int
 	UpdateDevice() error
 	GetDevices() []*Device
@@ -243,6 +244,10 @@ func (am *AscendManager) CommonWord() string {
 
 func (am *AscendManager) ResourceName() string {
 	return am.config.ResourceName
+}
+
+func (am *AscendManager) ResourceMemoryName() string {
+	return am.config.ResourceMemoryName
 }
 
 func (am *AscendManager) VDeviceCount() int {
