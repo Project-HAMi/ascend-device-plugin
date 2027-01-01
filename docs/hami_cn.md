@@ -135,7 +135,7 @@ kubectl label node worker-910b-01 ascend-model=other
 
 **注意：** Pod 模式选择同时涉及 scheduler 和设备插件：
 - 显式设置 `huawei.com/vnpu-mode: hami-core` 的 Pod 使用软切分，并且只调度到支持 hami-core 的节点。
-- Pod 省略模式注解时，设备插件运行时可以使用 Node 的 `hami-vnpu-core` 设置作为默认值。但本插件 `go.mod` 锁定版本的 HAMi scheduler 在调度时仍将该 Pod 视为非 hami-core。要让 scheduler 写入每个 Pod 的显存和算力配额，目标节点为 hami-core 时应显式设置 `huawei.com/vnpu-mode: hami-core`。申请部分显存的非 hami-core Pod 不能调度到 hami-core 节点。申请部分显存的 template Pod 应使用 template 节点。
+- Pod 省略模式注解时，设备插件运行时可以使用 Node 的 `hami-vnpu-core` 设置作为默认值。本插件 `go.mod` 锁定的 HAMi module revision `5f0adaa7a5ba` 在调度时仍将该 Pod 视为非 hami-core。集群实际部署的 scheduler 可能使用不同 revision，依赖此行为前请先核对。在 revision `5f0adaa7a5ba` 下，申请部分显存的非 hami-core Pod 不能调度到 hami-core 节点，申请部分显存的 template Pod 应使用 template 节点。要让 scheduler 为 hami-core Pod 写入显存和算力配额，目标节点为 hami-core 时应显式设置 `huawei.com/vnpu-mode: hami-core`。
 - ENPU Pod 仍须显式设置 `huawei.com/vnpu-mode: enpu`。
 
 ```yaml

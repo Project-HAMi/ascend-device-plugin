@@ -135,7 +135,7 @@ After deployment, run `npu-smi info` inside the `device-plugin` container. Use t
 
 **Note:** Pod mode resolution involves both the scheduler and the device plugin:
 - A Pod that sets `huawei.com/vnpu-mode: hami-core` uses **soft slicing** (`libvnpu` / `hami-vnpu-core` mounts and environment) and is scheduled only onto hami-core-capable nodes.
-- The device plugin can use the Node's `hami-vnpu-core` setting as a runtime default when the Pod omits its mode annotation. The HAMi scheduler version pinned by this plugin still treats that Pod as non-hami-core during scheduling. Set `huawei.com/vnpu-mode: hami-core` explicitly on Pods intended for hami-core nodes so the scheduler records their per-Pod memory and compute quotas. A non-hami-core Pod requesting partial memory cannot schedule on a hami-core node. Template Pods requesting partial memory must use a template node.
+- The device plugin can use the Node's `hami-vnpu-core` setting as a runtime default when the Pod omits its mode annotation. HAMi scheduler revision `5f0adaa7a5ba`, the module revision pinned in this plugin's `go.mod`, still treats that Pod as non-hami-core during scheduling. The scheduler installed in a cluster may use a different revision, so verify its behavior. Under revision `5f0adaa7a5ba`, a non-hami-core Pod requesting partial memory cannot schedule on a hami-core node, and a template Pod requesting partial memory must use a template node. Set `huawei.com/vnpu-mode: hami-core` explicitly on Pods intended for hami-core nodes so the scheduler records their per-Pod memory and compute quotas.
 - ENPU Pods still require the explicit `huawei.com/vnpu-mode: enpu` annotation.
 
 ```yaml
