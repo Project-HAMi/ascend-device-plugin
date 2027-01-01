@@ -45,15 +45,13 @@ import (
 const (
 	// RegisterAnnos = "hami.io/node-register-ascend"
 	// PodAllocAnno = "huawei.com/AscendDevices"
-	NodeLockAscend             = "hami.io/mutex.lock"
-	Ascend910Prefix            = "Ascend910"
-	Ascend910CType             = "Ascend910C"
-	VNPUModeAnnotation         = "huawei.com/vnpu-mode"
-	VNPUModeTemplate           = "template"
-	VNPUModeHamiCore           = "hami-core"
-	VNPUModeENPU               = "enpu"
-	VNPUNodeSelectorAnnotation = "hami-vnpu-core"
-	VNPUNodeENPUAnnotation     = "hami.io/enpu"
+	NodeLockAscend               = "hami.io/mutex.lock"
+	Ascend910Prefix              = "Ascend910"
+	Ascend910CType               = "Ascend910C"
+	VNPUNodeSelectorAnnotation   = "hami-vnpu-core"
+	VNPUNodeModePolicyAnnotation = "hami.io/ascend-vnpu-mode-policy"
+	VNPUNodeModePolicyV1         = "v1:pod-annotation-or-node-default"
+	VNPUNodeENPUAnnotation       = "hami.io/enpu"
 	// SuperPodIDLabel is the node label key for the super pod ID,
 	// used by the HAMi scheduler for topology-aware scheduling.
 	SuperPodIDLabel = "hami.io/superpodid"

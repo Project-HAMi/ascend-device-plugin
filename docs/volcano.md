@@ -92,19 +92,21 @@ data:
 
 **Note:** To exclusively use an entire card or request multiple cards, you only need to set the corresponding resourceName.
 
-**Note:** The device plugin applies **soft slicing** (`libvnpu` / `hami-vnpu-core` mounts and environment) **only** when the Pod sets `huawei.com/vnpu-mode: hami-core`. Pods **without** this annotation still follow the **original vNPU** path (virtualization templates and `ASCEND_VNPU_SPECS`), so on nodes that only expose `hami-vnpu-core` soft-slicing capacity, such Pods may stay **Pending** indefinitely.
+**Note:** The plugin publishes `hami.io/ascend-vnpu-mode-policy: v1:pod-annotation-or-node-default` on each registered Node. This policy describes device-plugin runtime selection. An explicit `huawei.com/vnpu-mode` Pod annotation takes precedence. Without the Pod annotation, the existing `hami-vnpu-core` Node annotation selects the runtime default: `true` uses soft slicing (`libvnpu` / `hami-vnpu-core` mounts and environment), while `false` uses the original template-based vNPU path. Volcano v1.16.0 does not apply this Node default when creating the Pod allocation annotation. Explicitly set `huawei.com/vnpu-mode: hami-core` on every Volcano-scheduled Pod intended for a hami-core node. Otherwise, the allocation can omit per-Pod `memory` and `core`, and the plugin's hami-core runtime defaults to full-card memory and 100% compute. ENPU still requires an explicit Pod annotation. Consumers must treat a missing policy annotation as legacy or unknown. After rolling back to a plugin version that predates this annotation, remove any leftover value from each affected Node before treating it as current. Older versions do not clear it. Run `kubectl annotate node <node-name> hami.io/ascend-vnpu-mode-policy-` to remove it.
 
 Set `schedulerName: volcano` on your Pods so Volcano schedules them. 
 
 ### Template vNPU mode
 
-Without the `hami-core` annotation, Pods use the legacy template-based vNPU allocation:
+To select template-based vNPU allocation explicitly, set `huawei.com/vnpu-mode: template`. The example below does this, so the Node default does not change the plugin's runtime mode selection:
 
 ```yaml
 apiVersion: v1
 kind: Pod
 metadata:
   name: ascend-pod
+  annotations:
+    huawei.com/vnpu-mode: template
 spec:
   schedulerName: volcano
   runtimeClassName: ascend
