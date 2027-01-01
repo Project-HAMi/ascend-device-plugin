@@ -46,6 +46,7 @@ func TestRegisterHAMiENPUNodeAnnotation(t *testing.T) {
 		{name: "template"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// The starting Node has legacy metadata without the mode policy annotation.
 			node := &v1.Node{ObjectMeta: metav1.ObjectMeta{
 				Name: "test-node", Annotations: map[string]string{"hami.io/enpu": strconv.FormatBool(!tc.enpu)},
 			}}
@@ -65,7 +66,9 @@ func TestRegisterHAMiENPUNodeAnnotation(t *testing.T) {
 				t.Fatal(err)
 			}
 			for key, want := range map[string]string{
-				"hami.io/enpu": strconv.FormatBool(tc.enpu), "hami-vnpu-core": strconv.FormatBool(tc.core),
+				"hami.io/enpu":               strconv.FormatBool(tc.enpu),
+				"hami-vnpu-core":             strconv.FormatBool(tc.core),
+				VNPUNodeModePolicyAnnotation: VNPUNodeModePolicyV1,
 			} {
 				if got := updated.Annotations[key]; got != want {
 					t.Fatalf("node annotation %s = %q, want %q", key, got, want)

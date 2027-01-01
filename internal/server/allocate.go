@@ -67,7 +67,7 @@ func (ps *PluginServer) buildContainerAllocateResponse(pod *v1.Pod, ctrName stri
 			return nil, fmt.Errorf("Ascend950DT supports whole-card allocation only; vNPU template %q is not supported", ascendVNPUSpec)
 		}
 	}
-	effectiveHamiCore := vnpuMode == VNPUModeHamiCore || (vnpuMode == "" && ps.mgr.IsHamiVnpuCore())
+	effectiveHamiCore := resolveHamiCoreMode(vnpuMode, ps.mgr.IsHamiVnpuCore())
 	effectiveENPU := podUsesENPU(pod)
 	klog.V(4).Infof("Pod %s vnpu mode: %q, effectiveHamiCore: %v, effectiveENPU: %v", pod.Name, vnpuMode, effectiveHamiCore, effectiveENPU)
 	if effectiveENPU {

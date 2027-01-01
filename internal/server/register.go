@@ -264,6 +264,7 @@ func (ps *PluginServer) registerHAMi() error {
 	annos := make(map[string]string)
 	annos[ps.registerAnno] = string(data)
 	annos[ps.handshakeAnno] = "Reported_" + time.Now().Add(time.Duration(*reportTimeOffset)*time.Second).Format("2006.01.02 15:04:05")
+	annos[VNPUNodeModePolicyAnnotation] = VNPUNodeModePolicyV1
 
 	if ps.mgr.IsHamiVnpuCore() {
 		annos[VNPUNodeSelectorAnnotation] = "true"

@@ -92,13 +92,13 @@ data:
 
 **Note:** To exclusively use an entire card or request multiple cards, you only need to set the corresponding resourceName.
 
-**Note:** The device plugin applies **soft slicing** (`libvnpu` / `hami-vnpu-core` mounts and environment) **only** when the Pod sets `huawei.com/vnpu-mode: hami-core`. Pods **without** this annotation still follow the **original vNPU** path (virtualization templates and `ASCEND_VNPU_SPECS`), so on nodes that only expose `hami-vnpu-core` soft-slicing capacity, such Pods may stay **Pending** indefinitely.
+**Note:** The plugin publishes `hami.io/ascend-vnpu-mode-policy: v1:pod-annotation-or-node-default` on each registered Node. An explicit `huawei.com/vnpu-mode` Pod annotation takes precedence. Without the Pod annotation, the existing `hami-vnpu-core` Node annotation selects the default: `true` uses soft slicing (`libvnpu` / `hami-vnpu-core` mounts and environment), while `false` uses the original template-based vNPU path. ENPU still requires an explicit Pod annotation. Consumers must treat a missing policy annotation as legacy or unknown.
 
 Set `schedulerName: volcano` on your Pods so Volcano schedules them. 
 
 ### Template vNPU mode
 
-Without the `hami-core` annotation, Pods use the legacy template-based vNPU allocation:
+To select template-based vNPU allocation explicitly, set `huawei.com/vnpu-mode: template`. This example omits the Pod mode annotation and therefore uses the template path when its Node has a template default:
 
 ```yaml
 apiVersion: v1

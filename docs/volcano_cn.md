@@ -141,7 +141,7 @@ spec:
           huawei.com/Ascend310P-core: "90"
 ```
 
-**注意：** 如果 Pod 没有携带 `hami-core` 注解，即使 ConfigMap 里已经启用了 `hami-vnpu-core`，设备仍会按模板 vNPU 模式分配。
+**注意：** 插件会在已注册的 Node 上发布 `hami.io/ascend-vnpu-mode-policy: v1:pod-annotation-or-node-default`。显式的 Pod 注解 `huawei.com/vnpu-mode` 优先。未设置 Pod 注解时，现有 Node 注解 `hami-vnpu-core` 决定默认模式：`true` 使用软切分（`libvnpu` / `hami-vnpu-core` 挂载与环境变量），`false` 使用原有的模板 vNPU 路径。ENPU 仍要求 Pod 显式设置注解。缺少策略注解时，消费者应将其视为旧版本或未知状态。
 
 支持的芯片型号、`ResourceName`/`ResourceMemoryName`/`ResourceCoreName` 完整列表，以及显存分配的取整规则，请参阅 Volcano 官方的 [Ascend vNPU 使用指南](https://github.com/volcano-sh/volcano/blob/master/docs/user-guide/how_to_use_vnpu.md#hami-mode)。
 
