@@ -52,7 +52,7 @@ kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-pl
 
 **Note:** `vnpus.hamiVnpuMode` selects `template`, `hami-core` (alias `hamiCore`), or `enpu`, matching the companion HAMi scheduler. Node `hamiVnpuMode` takes priority. An empty global mode uses `template`, or `hami-core` when the deprecated `vnpus.hamiVnpuCore` is true. The deprecated node `hami-vnpu-core` boolean is used only when node mode is empty; omitted node settings inherit the global mode. Replace the unreleased `vnpus.enpu` and node `enpu` flags with `hamiVnpuMode: enpu`; removed flags and invalid modes fail startup. Upgrade the scheduler before writing the new field to its shared ConfigMap.
 
-The plugin publishes `hami.io/ascend-vnpu-mode-policy: v1:pod-annotation-or-node-default` on each registered Node. This policy means an explicit `huawei.com/vnpu-mode` Pod annotation takes precedence; when it is absent, the existing `hami-vnpu-core` node annotation identifies the soft-slicing default. ENPU still requires an explicit Pod annotation. Consumers must treat a missing policy annotation as legacy or unknown and must not infer a Pod's effective mode from `hami-vnpu-core` alone.
+The plugin publishes `hami.io/ascend-vnpu-mode-policy: v1:pod-annotation-or-node-default` on each registered Node. This policy describes device-plugin runtime selection: an explicit `huawei.com/vnpu-mode` Pod annotation takes precedence; when it is absent, the existing `hami-vnpu-core` node annotation identifies the soft-slicing default. It does not mean the scheduler applies that Node default when creating a Pod allocation. ENPU still requires an explicit Pod annotation. Consumers must treat a missing policy annotation as legacy or unknown and must not infer a Pod's effective mode from `hami-vnpu-core` alone. After rolling back to a plugin version that predates this annotation, remove any leftover value from each affected Node before treating it as current. Older versions do not clear it. Run `kubectl annotate node <node-name> hami.io/ascend-vnpu-mode-policy-` to remove it.
 
 In `hami-core` and `enpu` modes, `vnpus.deviceSplitCount` sets virtual-device slots per physical NPU; omitted or nonpositive values default to `10`. HAMi Chart exposes `devices.ascend.deviceSplitCount`; the standalone plugin Chart exposes `deviceSplitCount` when it creates the configuration. A positive node `vDeviceCount` takes precedence. ENPU caps the effective count at `100`; template mode keeps its template-derived capacity.
 
@@ -133,9 +133,10 @@ After deployment, run `npu-smi info` inside the `device-plugin` container. Use t
 
 **Note:** To exclusively use an entire card or request multiple cards, you only need to set the corresponding resourceName.
 
-**Note:** How HAMi chooses soft vs template vNPU for a Pod:
-- A Pod that sets `huawei.com/vnpu-mode: hami-core` always uses **soft slicing** (`libvnpu` / `hami-vnpu-core` mounts and environment) and is scheduled only onto hami-core-capable nodes.
-- A Pod that **omits** the annotation is **mode-agnostic**: its effective mode **follows the node**. On a hami-core node the device plugin applies soft slicing; on a template node it uses the original vNPU path (virtualization templates and `ASCEND_VNPU_SPECS`). The plugin resolves this from the node's `hami-vnpu-core` setting (`IsHamiVnpuCore()`), so annotation-less Pods no longer remain **Pending** on hami-core-only clusters.
+**Note:** Pod mode resolution involves both the scheduler and the device plugin:
+- A Pod that sets `huawei.com/vnpu-mode: hami-core` uses **soft slicing** (`libvnpu` / `hami-vnpu-core` mounts and environment) and is scheduled only onto hami-core-capable nodes.
+- The device plugin can use the Node's `hami-vnpu-core` setting as a runtime default when the Pod omits its mode annotation. The HAMi scheduler version pinned by this plugin still treats that Pod as non-hami-core during scheduling. Set `huawei.com/vnpu-mode: hami-core` explicitly on Pods intended for hami-core nodes so the scheduler records their per-Pod memory and compute quotas. A non-hami-core Pod requesting partial memory cannot schedule on a hami-core node. Template Pods requesting partial memory must use a template node.
+- ENPU Pods still require the explicit `huawei.com/vnpu-mode: enpu` annotation.
 
 ```yaml
 ...
@@ -159,7 +160,7 @@ For more examples, see [examples](https://github.com/Project-HAMi/ascend-device-
 
 ### Soft Slicing Configuration (hami-vnpu-core)
 
-Use `huawei.com/vnpu-mode: hami-core` to select soft slicing explicitly. Without a mode annotation, the workload follows the node's backend as described above. The hami-core compute policy defaults to `spatial`; the default backend remains `template`.
+Use `huawei.com/vnpu-mode: hami-core` to select soft slicing explicitly. Include this annotation on Pods intended for hami-core nodes so the scheduler supplies per-Pod quotas to the plugin. Template Pods requesting partial memory must use a template node. The hami-core compute policy defaults to `spatial`; the default backend remains `template`.
 
 ```yaml
 apiVersion: v1

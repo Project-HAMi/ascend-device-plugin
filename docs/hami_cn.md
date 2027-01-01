@@ -52,7 +52,7 @@ kubectl apply -f https://raw.githubusercontent.com/Project-HAMi/ascend-device-pl
 
 **注意：** `vnpus.hamiVnpuMode` 与配套 HAMi scheduler 一致，可选 `template`、`hami-core`（别名 `hamiCore`）或 `enpu`。节点 `hamiVnpuMode` 优先于全局模式。全局模式为空时默认 `template`；若旧的 `vnpus.hamiVnpuCore: true` 则使用 `hami-core`。旧节点 `hami-vnpu-core` 布尔值仅在节点模式为空时生效，未设置时继承全局模式。将尚未发布的 `vnpus.enpu` 和节点 `enpu` 开关改为对应层级的 `hamiVnpuMode: enpu`；已删除的开关和无效模式会导致启动失败。共享 ConfigMap 写入新字段前，应先升级配套 scheduler。
 
-插件会在已注册的 Node 上发布 `hami.io/ascend-vnpu-mode-policy: v1:pod-annotation-or-node-default`。该策略表示显式的 Pod 注解 `huawei.com/vnpu-mode` 优先；未设置时，现有的节点注解 `hami-vnpu-core` 表示软切分默认模式。ENPU 仍要求 Pod 显式设置注解。若缺少策略注解，消费者应将其视为旧版本或未知状态，不能仅根据 `hami-vnpu-core` 推断 Pod 的最终模式。
+插件会在已注册的 Node 上发布 `hami.io/ascend-vnpu-mode-policy: v1:pod-annotation-or-node-default`。该策略描述设备插件的运行时模式选择：显式的 Pod 注解 `huawei.com/vnpu-mode` 优先；未设置时，现有的节点注解 `hami-vnpu-core` 表示软切分默认模式。这不代表 scheduler 在生成 Pod 分配信息时也会应用该节点默认值。ENPU 仍要求 Pod 显式设置注解。若缺少策略注解，消费者应将其视为旧版本或未知状态，不能仅根据 `hami-vnpu-core` 推断 Pod 的最终模式。回滚到不写入该策略注解的旧版插件后，应先从每个受影响的 Node 删除遗留值，再将该值视为当前状态。旧版插件不会主动清除此注解。可运行 `kubectl annotate node <node-name> hami.io/ascend-vnpu-mode-policy-` 删除它。
 
 在 `hami-core` 和 `enpu` 模式下，`vnpus.deviceSplitCount` 指定每张物理 NPU 的虚拟设备槽位数，省略或非正数时默认为 `10`。HAMi Chart 对应的参数是 `devices.ascend.deviceSplitCount`；独立插件 Chart 创建配置时使用 `deviceSplitCount`。正数节点配置 `vDeviceCount` 优先。ENPU 将最终槽位数限制为最多 `100`；模板模式保留按模板计算的容量。
 
@@ -133,7 +133,10 @@ kubectl label node worker-910b-01 ascend-model=other
 
 **注意：** 如果要独占整卡或者申请多张卡只需要设置对应的 resourceName 即可。如果多个任务要共享同一张卡，需要将 resourceName 设置为 1，并且设置对应的 ResourceMemoryName。
 
-**注意：** 显式设置 `huawei.com/vnpu-mode: hami-core` 的 Pod 使用软切分，并匹配 hami-core 节点。省略模式注解时，任务跟随节点：hami-core 节点使用运行时软切分，template 节点使用原有虚拟化模板路径。ENPU 仍要求显式设置 `huawei.com/vnpu-mode: enpu`，ENPU 节点不会接收未指定模式的任务。
+**注意：** Pod 模式选择同时涉及 scheduler 和设备插件：
+- 显式设置 `huawei.com/vnpu-mode: hami-core` 的 Pod 使用软切分，并且只调度到支持 hami-core 的节点。
+- Pod 省略模式注解时，设备插件运行时可以使用 Node 的 `hami-vnpu-core` 设置作为默认值。但本插件 `go.mod` 锁定版本的 HAMi scheduler 在调度时仍将该 Pod 视为非 hami-core。要让 scheduler 写入每个 Pod 的显存和算力配额，目标节点为 hami-core 时应显式设置 `huawei.com/vnpu-mode: hami-core`。申请部分显存的非 hami-core Pod 不能调度到 hami-core 节点。申请部分显存的 template Pod 应使用 template 节点。
+- ENPU Pod 仍须显式设置 `huawei.com/vnpu-mode: enpu`。
 
 ```yaml
 ...
@@ -157,7 +160,7 @@ spec:
 
 ### 软切分配置 (hami-vnpu-core)
 
-设置 `huawei.com/vnpu-mode: hami-core` 可显式选择软切分。省略模式注解时，任务按上一节所述跟随节点后端。hami-core 的算力策略默认使用 `spatial`；后端默认值仍为 `template`。
+设置 `huawei.com/vnpu-mode: hami-core` 可显式选择软切分。目标节点为 hami-core 时，Pod 应包含该注解，以便 scheduler 向插件提供每 Pod 配额。申请部分显存的 template Pod 应使用 template 节点。hami-core 的算力策略默认使用 `spatial`；后端默认值仍为 `template`。
 
 ```yaml
 apiVersion: v1

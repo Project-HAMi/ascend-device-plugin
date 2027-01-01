@@ -94,7 +94,7 @@ data:
 
 ### 模板硬切分 vNPU 模式
 
-要显式选择模板 vNPU 分配，请设置 Pod 注解 `huawei.com/vnpu-mode: template`。以下示例显式设置该模式，因此即使节点默认启用了 `hami-vnpu-core`，仍会使用模板路径：
+要显式选择模板 vNPU 分配，请设置 Pod 注解 `huawei.com/vnpu-mode: template`。以下示例显式设置该模式，因此即使节点默认启用了 `hami-vnpu-core`，设备插件运行时仍会使用模板路径：
 
 ```yaml
 apiVersion: v1
@@ -143,7 +143,7 @@ spec:
           huawei.com/Ascend310P-core: "90"
 ```
 
-**注意：** 插件会在已注册的 Node 上发布 `hami.io/ascend-vnpu-mode-policy: v1:pod-annotation-or-node-default`。显式的 Pod 注解 `huawei.com/vnpu-mode` 优先。未设置 Pod 注解时，现有 Node 注解 `hami-vnpu-core` 决定默认模式：`true` 使用软切分（`libvnpu` / `hami-vnpu-core` 挂载与环境变量），`false` 使用原有的模板 vNPU 路径。ENPU 仍要求 Pod 显式设置注解。缺少策略注解时，消费者应将其视为旧版本或未知状态。
+**注意：** 插件会在已注册的 Node 上发布 `hami.io/ascend-vnpu-mode-policy: v1:pod-annotation-or-node-default`。该策略描述设备插件的运行时模式选择。显式的 Pod 注解 `huawei.com/vnpu-mode` 优先。未设置 Pod 注解时，现有 Node 注解 `hami-vnpu-core` 决定运行时默认模式：`true` 使用软切分（`libvnpu` / `hami-vnpu-core` 挂载与环境变量），`false` 使用原有的模板 vNPU 路径。Volcano v1.16.0 在生成 Pod 分配注解时不会应用该 Node 默认值。计划调度到 hami-core 节点的 Volcano Pod 都应显式设置 `huawei.com/vnpu-mode: hami-core`。否则，分配信息可能缺少每个 Pod 的 `memory` 和 `core`，插件的 hami-core 运行时会默认使用整卡显存和 100% 算力。ENPU 仍要求 Pod 显式设置注解。缺少策略注解时，消费者应将其视为旧版本或未知状态。回滚到不写入该策略注解的旧版插件后，应先从每个受影响的 Node 删除遗留值，再将该值视为当前状态。旧版插件不会主动清除此注解。可运行 `kubectl annotate node <node-name> hami.io/ascend-vnpu-mode-policy-` 删除它。
 
 支持的芯片型号、`ResourceName`/`ResourceMemoryName`/`ResourceCoreName` 完整列表，以及显存分配的取整规则，请参阅 Volcano 官方的 [Ascend vNPU 使用指南](https://github.com/volcano-sh/volcano/blob/master/docs/user-guide/how_to_use_vnpu.md#hami-mode)。
 
