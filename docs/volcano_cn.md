@@ -94,13 +94,15 @@ data:
 
 ### 模板硬切分 vNPU 模式
 
-不加 `hami-core` 注解时，Pod 走原有的模板 vNPU 分配方式：
+要显式选择模板 vNPU 分配，请设置 Pod 注解 `huawei.com/vnpu-mode: template`。以下示例显式设置该模式，因此即使节点默认启用了 `hami-vnpu-core`，仍会使用模板路径：
 
 ```yaml
 apiVersion: v1
 kind: Pod
 metadata:
   name: ascend-pod
+  annotations:
+    huawei.com/vnpu-mode: template
 spec:
   schedulerName: volcano
   runtimeClassName: ascend

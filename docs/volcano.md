@@ -98,13 +98,15 @@ Set `schedulerName: volcano` on your Pods so Volcano schedules them.
 
 ### Template vNPU mode
 
-To select template-based vNPU allocation explicitly, set `huawei.com/vnpu-mode: template`. This example omits the Pod mode annotation and therefore uses the template path when its Node has a template default:
+To select template-based vNPU allocation explicitly, set `huawei.com/vnpu-mode: template`. The example below does this, so the Node default does not change its allocation mode:
 
 ```yaml
 apiVersion: v1
 kind: Pod
 metadata:
   name: ascend-pod
+  annotations:
+    huawei.com/vnpu-mode: template
 spec:
   schedulerName: volcano
   runtimeClassName: ascend

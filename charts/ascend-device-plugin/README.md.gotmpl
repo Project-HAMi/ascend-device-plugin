@@ -216,8 +216,10 @@ limit may be larger than the request when the manager has oversubscription
 enabled. A Pod must set `huawei.com/vnpu-mode: enpu`; an unannotated Pod is
 rejected on an ENPU-only node.
 ENPU and hami-vnpu-core can run on different nodes in the same installation.
-Each node selects one backend; the Pod annotation must match its capability. ENPU supports one physical
-NPU per container and does not use hami-core compute oversell.
+Each node selects a default backend, and a Pod-level mode annotation can override it.
+Explicit `hami-core` Pods require a hami-core-capable node, while `enpu` Pods
+require a node configured for ENPU. ENPU supports one physical NPU per container
+and does not use hami-core compute oversell.
 
 ## Node Configuration
 
